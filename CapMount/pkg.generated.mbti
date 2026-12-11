@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps/CapMount"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "opraying/caps/CapTable",
+  "opraying/host-value/HostValue",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CapEvent {
+  channel : String
+  payload : @json.Json
+}
+
+pub(all) struct CapMount[H] {
+  table : @CapTable.CapTable[H]
+  make_host : () -> H
+  pump : ((H) -> Unit)?
+  take_events : (H) -> Array[CapEvent]
+  has_pending : (H) -> Bool
+  on_reload : ReloadPolicy
+  destroy : (H) -> Unit
+  eager : Bool
+}
+pub fn[H] CapMount::instance(Self[H]) -> MountedCap[H]
+pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H) -> Unit)?, take_events? : (H) -> Array[CapEvent], has_pending? : (H) -> Bool, on_reload? : ReloadPolicy, destroy? : (H) -> Unit, eager? : Bool) -> Self[H]
+
+pub struct MountedCap[H] {
+  mount : CapMount[H]
+  // private fields
+}
+pub fn[H] MountedCap::close(Self[H]) -> Unit
+pub fn[H] MountedCap::dispatch(Self[H], String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn[H] MountedCap::has_pending(Self[H]) -> Bool
+pub fn[H] MountedCap::host(Self[H]) -> H
+pub fn[H] MountedCap::is_live(Self[H]) -> Bool
+pub fn[H] MountedCap::pump(Self[H]) -> Array[CapEvent]
+pub fn[H] MountedCap::reload(Self[H]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReloadPolicy {
+  Destroy
+  Keep
+}
+
+// Type aliases
+
+// Traits

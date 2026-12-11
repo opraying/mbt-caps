@@ -1,0 +1,286 @@
+///|
+priv struct Counter {
+  mut n : Int32
+  mut last : String
+}
+
+///|
+fn sample_table() -> @CapTable.CapTable[Counter] {
+  @CapTable.CapTable::new(
+    "counter",
+    doc="A test counter.",
+    types=[
+      @CapTable.NamedType::new(
+        "Mode",
+        Enum(["up", "down"]),
+        doc="Counting direction.",
+      ),
+      @CapTable.NamedType::new(
+        "Step",
+        Record([
+          @CapTable.Field::new("by", Int, doc="Amount."),
+          @CapTable.Field::new("label", Opt(Str)),
+          @CapTable.Field::new("children", Opt(List(Ref("Step")))),
+        ]),
+        doc="One step.",
+      ),
+      @CapTable.NamedType::new(
+        "CounterEvent",
+        Tagged("type", [
+          @CapTable.Variant::new(
+            "changed",
+            [@CapTable.Field::new("value", Int)],
+            doc="The value changed.",
+          ),
+          @CapTable.Variant::new("reset", []),
+        ]),
+      ),
+    ],
+    [
+      @CapTable.OpSpec::new(
+        "add",
+        args=[("by", Int), ("note", Opt(Str))],
+        ret=Int,
+        doc="Add to the counter.",
+        fn(c, args) {
+          c.n += @CapTable.arg_int(args, 0)
+          c.last = @CapTable.arg_opt_str(args, 1).unwrap_or("-")
+          Ok(Int(c.n))
+        },
+      ),
+      @CapTable.OpSpec::new(
+        "steps",
+        args=[("steps", List(Ref("Step"))), ("mode", Ref("Mode"))],
+        ret=Bool,
+        fn(c, args) {
+          guard @CapTable.arg_json(args, 0) is Array(xs) else {
+            return Err(@HostValue.HostError::internal("not an array"))
+          }
+          c.last = @HostValue.arg_str(args, 1)
+          c.n += xs.length()
+          Ok(Bool(true))
+        },
+      ),
+      @CapTable.OpSpec::new(
+        "flag",
+        args=[("on", Bool), ("bytes", Opt(Bytes))],
+        ret=Opt(Str),
+        fn(_c, args) {
+          Ok(
+            Str(
+              if @HostValue.arg_bool(args, 0) is Some(true) {
+                "on"
+              } else {
+                "off"
+              },
+            ),
+          )
+        },
+      ),
+      @CapTable.OpSpec::new("pollEvents", ret=Json, hidden=true, fn(_c, _args) {
+        Ok(Str("[]"))
+      }),
+    ],
+    events=[
+      @CapTable.EventSpec::new(
+        "counter",
+        Ref("CounterEvent"),
+        poll_op=Some("pollEvents"),
+        doc="Counter changes.",
+      ),
+      @CapTable.EventSpec::new(
+        "deep_link",
+        Record([@CapTable.Field::new("url", Str)]),
+        kind=State,
+      ),
+    ],
+  )
+}
+
+///|
+test "names lists every op, hidden ones included" {
+  assert_eq(sample_table().names().join(","), "add,steps,flag,pollEvents")
+}
+
+///|
+test "dispatch validates then runs the handler" {
+  let t = sample_table()
+  let c : Counter = { n: 0, last: "", }
+  assert_eq(t.dispatch(c, "add", [Number(2.0)]), Ok(Int(2)))
+  assert_eq(c.last, "-")
+  assert_eq(t.dispatch(c, "add", [Number(3.0), Str("x")]), Ok(Int(5)))
+  assert_eq(c.last, "x")
+  assert_eq(
+    t.dispatch(c, "steps", [
+      Str("[{\"by\":1},{\"by\":2,\"children\":[{\"by\":3}]}]"),
+      Str("down"),
+    ]),
+    Ok(Bool(true)),
+  )
+  assert_eq(c.n, 7)
+  assert_eq(c.last, "down")
+}
+
+///|
+test "unknown op is unsupported_op" {
+  let t = sample_table()
+  let c : Counter = { n: 0, last: "", }
+  match t.dispatch(c, "nope", []) {
+    Err(e) => {
+      assert_eq(e.code, UnsupportedOp)
+      inspect(e, content="unsupported_op: unsupported op: counter.nope")
+    }
+    Ok(_) => fail("expected an error")
+  }
+}
+
+///|
+test "bad arity and types are bad_args with a clear message" {
+  let t = sample_table()
+  let c : Counter = { n: 0, last: "", }
+  let msg = fn(op : String, args : Array[@HostValue.HostArg]) -> String {
+    match t.dispatch(c, op, args) {
+      Ok(r) => "ok \{r}"
+      Err(e) => e.to_string()
+    }
+  }
+  inspect(
+    msg("add", []),
+    content="bad_args: counter.add: argument 1 (by) expects integer, got undefined",
+  )
+  inspect(
+    msg("add", [Number(1.5)]),
+    content="bad_args: counter.add: argument 1 (by) expects integer, got 1.5",
+  )
+  inspect(
+    msg("add", [Str("1")]),
+    content="bad_args: counter.add: argument 1 (by) expects integer, got string",
+  )
+  inspect(
+    msg("add", [Number(1.0), Str("a"), Null]),
+    content="bad_args: counter.add: expects at most 2 argument(s), got 3",
+  )
+  inspect(
+    msg("steps", [Str("{\"by\":1}"), Str("up")]),
+    content="bad_args: counter.steps: argument 1 (steps) is not array of Step: value: expected array of Step, got object",
+  )
+  inspect(
+    msg("steps", [
+      Str("[{\"by\":1,\"children\":[{\"label\":\"x\"}]}]"),
+      Str("up"),
+    ]),
+    content="bad_args: counter.steps: argument 1 (steps) is not array of Step: value[0].children[0].by: missing required field",
+  )
+  inspect(
+    msg("steps", [Str("[1"), Str("up")]),
+    content="bad_args: counter.steps: argument 1 (steps) expects array of Step as JSON, got invalid JSON",
+  )
+  inspect(
+    msg("steps", [Str("[]"), Str("sideways")]),
+    content=(
+      #|bad_args: counter.steps: argument 2 (mode) expects one of "up", "down", got "sideways"
+    ),
+  )
+  inspect(
+    msg("flag", [Number(1.0), Str("x")]),
+    content="bad_args: counter.flag: argument 2 (bytes) expects bytes, got string",
+  )
+  assert_eq(c.n, 0)
+}
+
+///|
+test "legacy boolean spellings are normalized" {
+  let t = sample_table()
+  assert_eq(t.check_args("flag", [Str("false")]), Ok([Bool(false), Undef]))
+  assert_eq(t.check_args("flag", [Number(1.0), Null]), Ok([Bool(true), Undef]))
+  assert_eq(
+    t.check_args("flag", [Bool(true), Bytes(b"\x01")]),
+    Ok([Bool(true), Bytes(b"\x01")]),
+  )
+  assert_true(t.check_args("flag", [Str("yes")]) is Err(_))
+}
+
+///|
+test "event payloads check against the channel descriptor" {
+  let t = sample_table()
+  assert_eq(
+    t.check_payload("counter", { "type": "changed", "value": 3 }),
+    Ok(()),
+  )
+  assert_eq(t.check_payload("counter", { "type": "reset" }), Ok(()))
+  let err = fn(payload : Json) -> String {
+    match t.check_payload("counter", payload) {
+      Ok(_) => "ok"
+      Err(e) => e
+    }
+  }
+  inspect(
+    err({ "type": "changed" }),
+    content="counter.value: missing required field",
+  )
+  inspect(
+    err({ "type": "boom" }),
+    content=(
+      #|counter.type: expected one of "changed", "reset", got "boom"
+    ),
+  )
+  assert_true(t.check_payload("nope", Json::null()) is Err(_))
+}
+
+///|
+test "helper names are on<Channel>Event" {
+  let t = sample_table()
+  assert_eq(t.events.map(fn(e) { e.helper_name() }), [
+    "onCounterEvent", "onDeepLinkEvent",
+  ])
+}
+
+///|
+test "to_dts snapshot" {
+  inspect(
+    sample_table().to_dts(),
+    content=(
+      #|// Generated from the `counter` CapTable (opraying/caps). Do not edit.
+      #|
+      #|/** A test counter. */
+      #|export declare namespace counter {
+      #|  /** Counting direction. */
+      #|  type Mode = "up" | "down";
+      #|
+      #|  /** One step. */
+      #|  interface Step {
+      #|    /** Amount. */
+      #|    by: number;
+      #|    label?: string;
+      #|    children?: Step[];
+      #|  }
+      #|
+      #|  type CounterEvent =
+      #|    /** The value changed. */
+      #|    | { type: "changed"; value: number }
+      #|    | { type: "reset" };
+      #|
+      #|  /** Add to the counter. */
+      #|  function add(by: number, note?: string): number;
+      #|  function steps(steps: readonly Step[], mode: Mode): boolean;
+      #|  function flag(on: boolean, bytes?: ArrayBufferView | ArrayBuffer): string | null;
+      #|  /** Counter changes. Returns the unsubscribe function. */
+      #|  function onCounterEvent(cb: (event: CounterEvent) => void): () => void;
+      #|  /** Subscribe to `deep_link` events; returns the unsubscribe function. */
+      #|  function onDeepLinkEvent(cb: (event: { url: string }) => void): () => void;
+      #|}
+      #|
+    ),
+  )
+}
+
+///|
+test "is_structured follows refs and options" {
+  let t = sample_table()
+  let structured = t.ops.map(fn(op) {
+    op.args.map(fn(a) { a.1.is_structured(types=t.types) })
+  })
+  assert_eq(structured, [[false, false], [true, false], [false, false], []])
+  assert_true(@CapTable.TypeDesc::Opt(Ref("Step")).is_structured(types=t.types))
+  assert_false(@CapTable.TypeDesc::Json.is_structured())
+}

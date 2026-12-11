@@ -1,0 +1,273 @@
+///|
+test "DialogHost + MemoryDialogDriver + NoopDialogDriver" {
+  let noop = @desktop_io.NoopDialogDriver::new()
+  let noop_host = @desktop_io.DialogHost::new(noop)
+  assert_eq(
+    noop_host.open_file({
+      title: "Noop",
+      default_path: None,
+      button_label: None,
+      filters: [],
+      multi_select: false,
+      can_choose_directories: false,
+      can_choose_files: true,
+    }),
+    None,
+  )
+
+  let driver = @desktop_io.MemoryDialogDriver::new()
+  driver.push_response(
+    @desktop_io.DialogResult::Paths(["/tmp/a.png", "/tmp/b.png"]),
+  )
+  driver.push_response(
+    @desktop_io.DialogResult::SavedPath(Some("/tmp/out.json")),
+  )
+  driver.push_response(@desktop_io.DialogResult::ButtonIndex(1))
+  let host = @desktop_io.DialogHost::new(driver)
+
+  let chosen = host.open_file({
+    title: "Select Images",
+    default_path: Some("/tmp"),
+    button_label: Some("Open"),
+    filters: [{ name: "Images", extensions: ["png", "jpg"], }],
+    multi_select: true,
+    can_choose_directories: false,
+    can_choose_files: true,
+  })
+  assert_eq(chosen, Some(["/tmp/a.png", "/tmp/b.png"]))
+
+  let saved = host.save_file({
+    title: "Save Export",
+    default_path: None,
+    default_name: Some("export.json"),
+    button_label: None,
+    filters: [{ name: "JSON", extensions: ["json"], }],
+  })
+  assert_eq(saved, Some("/tmp/out.json"))
+
+  let btn = host.message_box({
+    kind: @desktop_io.MessageBoxKind::Question,
+    title: "Confirm",
+    message: "Overwrite existing file?",
+    detail: None,
+    buttons: ["Cancel", "Overwrite"],
+    default_id: 1,
+    cancel_id: 0,
+  })
+  assert_eq(btn, Some(1))
+  assert_eq(host.call_count(), 3)
+
+  // Queue empty -> Cancelled (None)
+  assert_eq(
+    host.open_file({
+      title: "Any",
+      default_path: None,
+      button_label: None,
+      filters: [],
+      multi_select: false,
+      can_choose_directories: false,
+      can_choose_files: true,
+    }),
+    None,
+  )
+
+  // Invalid spec raises InvalidSpec
+  let invalid_open = try {
+    ignore(
+      host.open_file({
+        title: "Bad",
+        default_path: None,
+        button_label: None,
+        filters: [],
+        multi_select: false,
+        can_choose_directories: false,
+        can_choose_files: false,
+      }),
+    )
+    false
+  } catch {
+    @desktop_io.DesktopIoError::InvalidSpec(_) => true
+    _ => false
+  }
+  assert_true(invalid_open)
+}
+
+///|
+test "NotificationHost + MemoryNotificationDriver + NoopNotificationDriver" {
+  let noop_host = @desktop_io.NotificationHost::new(
+    @desktop_io.NoopNotificationDriver::new(),
+  )
+  noop_host.show({
+    id: "n0",
+    title: "T",
+    body: "",
+    subtitle: None,
+    silent: false,
+    actions: [],
+  })
+  assert_eq(noop_host.active_count(), 1)
+  noop_host.close_all()
+  assert_eq(noop_host.active_count(), 0)
+
+  let driver = @desktop_io.MemoryNotificationDriver::new()
+  let host = @desktop_io.NotificationHost::new(driver)
+  host.show({
+    id: "n-1",
+    title: "Build Finished",
+    body: "Bundle ready",
+    subtitle: Some("App CLI"),
+    silent: true,
+    actions: [
+      { id: "open", label: "Open", },
+      { id: "dismiss", label: "Dismiss", },
+    ],
+  })
+  assert_eq(host.active_ids(), ["n-1"])
+  host.push_event(@desktop_io.NotificationEvent::Clicked(id="n-1"))
+  host.push_event(
+    @desktop_io.NotificationEvent::Action(id="n-1", action_id="open"),
+  )
+  host.push_event(
+    @desktop_io.NotificationEvent::Closed(id="n-1", reason="user"),
+  )
+  assert_eq(host.active_ids(), [])
+  let drained = host.drain_events()
+  assert_eq(drained.length(), 3)
+  assert_eq(host.drain_events(), [])
+
+  // close_all cleans up driver & host for HMR reload
+  host.show({
+    id: "n-2",
+    title: "Another",
+    body: "",
+    subtitle: None,
+    silent: false,
+    actions: [],
+  })
+  assert_eq(driver.active_specs().length(), 1)
+  host.close_all()
+  assert_eq(driver.active_specs().length(), 0)
+  assert_eq(host.active_ids(), [])
+}
+
+///|
+test "DndHost Enter/Over/Drop/Leave + on_drop callback + reset_for_reload" {
+  let dnd = @desktop_io.DndHost::new()
+  let dropped_paths : Array[String] = []
+  let sub = dnd.on_drop(fn(ev) {
+    for p in ev.paths {
+      dropped_paths.push(p)
+    }
+  })
+  dnd.push_event({
+    kind: @desktop_io.FileDropEventKind::Enter,
+    x: 10.0,
+    y: 20.0,
+    paths: ["/tmp/drop.txt"],
+    mime_types: ["text/plain"],
+  })
+  dnd.push_event({
+    kind: @desktop_io.FileDropEventKind::Over,
+    x: 15.0,
+    y: 25.0,
+    paths: ["/tmp/drop.txt"],
+    mime_types: ["text/plain"],
+  })
+  assert_eq(dropped_paths, [])
+  dnd.push_event({
+    kind: @desktop_io.FileDropEventKind::Drop,
+    x: 15.0,
+    y: 25.0,
+    paths: ["/tmp/drop.txt"],
+    mime_types: ["text/plain"],
+  })
+  assert_eq(dropped_paths, ["/tmp/drop.txt"])
+  dnd.push_event({
+    kind: @desktop_io.FileDropEventKind::Leave,
+    x: 0.0,
+    y: 0.0,
+    paths: [],
+    mime_types: [],
+  })
+  assert_eq(dnd.pending_len(), 4)
+  assert_eq(dnd.drain_events().length(), 4)
+  assert_eq(dnd.pending_len(), 0)
+  assert_true(dnd.off_drop(sub))
+  dnd.reset_for_reload()
+  assert_eq(dnd.listener_count(), 0)
+}
+
+///|
+test "desktop_io JSON wire dispatch session" {
+  @desktop_io.desktop_io_reset()
+  assert_eq(
+    @desktop_io.desktop_io_queue_dialog_response(
+      "{\"paths\":[\"/docs/readme.md\"]}",
+    ),
+    0,
+  )
+  let res = @desktop_io.desktop_io_dispatch(
+    "{\"op\":\"openFileDialog\",\"title\":\"Pick Doc\"}",
+  )
+  assert_true(res.contains("/docs/readme.md"))
+  assert_eq(
+    @desktop_io.desktop_io_dispatch(
+      "{\"op\":\"showNotification\",\"id\":\"hi\",\"title\":\"Hi\",\"body\":\"World\"}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_eq(
+    @desktop_io.desktop_io_push_notification_event(
+      "{\"type\":\"action\",\"id\":\"hi\",\"actionId\":\"reply\"}",
+    ),
+    0,
+  )
+  let notif_evs = @desktop_io.desktop_io_dispatch(
+    "{\"op\":\"drainNotificationEvents\"}",
+  )
+  assert_true(notif_evs.contains("reply"))
+  assert_eq(
+    @desktop_io.desktop_io_push_file_drop(
+      "{\"kind\":\"drop\",\"x\":42,\"y\":84,\"paths\":[\"/a.bin\"],\"mimeTypes\":[\"application/octet-stream\"]}",
+    ),
+    0,
+  )
+  let drop_evs = @desktop_io.desktop_io_dispatch("{\"op\":\"drainDropEvents\"}")
+  assert_true(drop_evs.contains("/a.bin"))
+}
+
+///|
+test "EyedropperHost + ScreenColorSample sRGB hex & cancel" {
+  let noop = @desktop_io.EyedropperHost::new(
+    @desktop_io.NoopEyedropperProvider::new(),
+  )
+  assert_false(noop.is_supported())
+  assert_true(noop.pick_color() is @desktop_io.EyedropperResult::Unavailable(_))
+
+  let sample = @desktop_io.ScreenColorSample::new(
+    1.0,
+    0.5,
+    0.0,
+    a=0.5,
+    x=120.0,
+    y=240.0,
+    color_space=@desktop_io.DisplayP3,
+  )
+  assert_eq(sample.to_srgb_hex(), "#ff8000")
+  assert_eq(sample.to_srgb_hex(include_alpha=true), "#ff800080")
+  assert_eq(sample.to_rgba_u8(), (255, 128, 0, 128))
+  assert_eq(sample.to_argb_u32(), 0x80ff8000U)
+  assert_true(sample.to_json().stringify().contains("display-p3"))
+
+  let mem = @desktop_io.MemoryEyedropperProvider::new()
+  mem.push_result(@desktop_io.EyedropperResult::Picked(sample))
+  let host = @desktop_io.EyedropperHost::new(mem)
+  assert_true(host.is_supported())
+  assert_eq(host.pick_color(), @desktop_io.EyedropperResult::Picked(sample))
+  assert_eq(host.last_sample(), Some(sample))
+  assert_eq(host.pick_color(), @desktop_io.EyedropperResult::Cancelled)
+  host.cancel()
+  assert_false(host.is_active())
+  assert_eq(mem.pick_count(), 2)
+  assert_eq(mem.cancel_count(), 1)
+}

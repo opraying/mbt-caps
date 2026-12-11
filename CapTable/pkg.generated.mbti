@@ -1,0 +1,111 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps/CapTable"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "opraying/host-value/HostValue",
+}
+
+// Values
+pub fn arg_int(ArrayView[@HostValue.HostArg], Int32) -> Int32
+
+pub fn arg_json(ArrayView[@HostValue.HostArg], Int32) -> @json.Json
+
+pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
+
+// Errors
+
+// Types and methods
+pub(all) struct CapTable[H] {
+  ns : String
+  doc : String
+  types : Array[NamedType]
+  ops : Array[OpSpec[H]]
+  events : Array[EventSpec]
+}
+pub fn[H] CapTable::check_args(Self[H], String, Array[@HostValue.HostArg]) -> Result[Array[@HostValue.HostArg], @HostValue.HostError]
+pub fn[H] CapTable::check_payload(Self[H], String, @json.Json) -> Result[Unit, String]
+pub fn[H] CapTable::dispatch(Self[H], H, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn[H] CapTable::event(Self[H], String) -> EventSpec?
+pub fn[H] CapTable::find(Self[H], String) -> OpSpec[H]?
+pub fn[H] CapTable::names(Self[H]) -> Array[String]
+pub fn[H] CapTable::new(String, Array[OpSpec[H]], events? : Array[EventSpec], types? : Array[NamedType], doc? : String) -> Self[H]
+pub fn[H] CapTable::to_dts(Self[H]) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EventKind {
+  State
+  Stream
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EventSpec {
+  channel : String
+  kind : EventKind
+  payload : TypeDesc
+  buffer : Int32
+  survives_reload : Bool
+  poll_op : String?
+  doc : String
+}
+pub fn EventSpec::helper_name(Self) -> String
+pub fn EventSpec::new(String, TypeDesc, kind? : EventKind, buffer? : Int32, survives_reload? : Bool, poll_op? : String?, doc? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Field {
+  name : String
+  ty : TypeDesc
+  doc : String
+}
+pub fn Field::new(String, TypeDesc, doc? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NamedType {
+  name : String
+  ty : TypeDesc
+  doc : String
+}
+pub fn NamedType::new(String, TypeDesc, doc? : String) -> Self
+
+pub(all) struct OpSpec[H] {
+  name : String
+  args : Array[(String, TypeDesc)]
+  ret : TypeDesc
+  doc : String
+  hidden : Bool
+  handler : (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+}
+pub fn[H] OpSpec::new(String, args? : Array[(String, TypeDesc)], ret? : TypeDesc, doc? : String, hidden? : Bool, (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]) -> Self[H]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TypeDesc {
+  Void
+  Str
+  Int
+  Num
+  Bool
+  Bytes
+  Opt(TypeDesc)
+  Enum(Array[String])
+  Record(Array[Field])
+  List(TypeDesc)
+  Tagged(String, Array[Variant])
+  Ref(String)
+  Json
+}
+pub fn TypeDesc::check_json(Self, @json.Json, types? : ArrayView[NamedType], at? : String) -> Result[Unit, String]
+pub fn TypeDesc::is_structured(Self, types? : ArrayView[NamedType]) -> Bool
+pub fn TypeDesc::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Variant {
+  tag : String
+  fields : Array[Field]
+  doc : String
+}
+pub fn Variant::new(String, Array[Field], doc? : String) -> Self
+
+// Type aliases
+
+// Traits

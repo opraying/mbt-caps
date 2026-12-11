@@ -1,0 +1,11 @@
+import {
+  "opraying/reactive/Reactive" @reactive,
+  "opraying/caps/CapPacket" @result_packet,
+  "moonbitlang/core/json",
+}
+
+import {
+  "opraying/caps/Db" @db,
+} for "test"
+
+supported_targets = "native+js"

@@ -1,0 +1,85 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps/Clipboard"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_CLIPBOARD_IMAGE_BYTES : Int32 = 50331648
+
+pub fn allowed_types() -> Array[String]
+
+pub fn bytes_from_data_uri(String) -> Bytes
+
+pub fn decode_base64(String) -> Bytes
+
+pub fn default_pasted_name() -> String
+
+pub fn default_pasted_type() -> String
+
+pub fn mime_allowed(String) -> Bool
+
+// Errors
+
+// Types and methods
+pub struct ClipboardHost(&ClipboardDriver)
+pub fn ClipboardHost::has_files(Self) -> Bool
+pub fn ClipboardHost::has_html(Self) -> Bool
+pub fn ClipboardHost::has_image(Self) -> Bool
+pub fn ClipboardHost::has_text(Self) -> Bool
+pub fn[D : ClipboardDriver] ClipboardHost::new(D) -> Self
+pub fn ClipboardHost::new_dyn(&ClipboardDriver) -> Self
+pub fn ClipboardHost::read_files(Self) -> Array[String]
+pub fn ClipboardHost::read_html(Self) -> String?
+pub fn ClipboardHost::read_image_rgba(Self) -> ClipboardImageRgba?
+pub fn ClipboardHost::read_item(Self) -> ClipboardItem
+pub fn ClipboardHost::read_text(Self) -> String
+pub fn ClipboardHost::write_concealed_text(Self, String) -> Bool
+pub fn ClipboardHost::write_files(Self, Array[String]) -> Unit
+pub fn ClipboardHost::write_image_rgba(Self, ClipboardImageRgba) -> Result[Unit, String]
+pub fn ClipboardHost::write_item(Self, String, html? : String?) -> Unit
+pub fn ClipboardHost::write_text(Self, String) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClipboardImageRgba {
+  width : Int32
+  height : Int32
+  rgba : Bytes
+}
+pub fn ClipboardImageRgba::new(Int32, Int32, Bytes) -> Result[Self, String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClipboardItem {
+  text : String?
+  html : String?
+  image : ClipboardImageRgba?
+  files : Array[String]
+}
+pub fn ClipboardItem::empty() -> Self
+
+pub struct MemoryClipboardDriver {
+  // private fields
+}
+pub fn MemoryClipboardDriver::last_concealed(Self) -> Bool
+pub fn MemoryClipboardDriver::new() -> Self
+pub impl ClipboardDriver for MemoryClipboardDriver
+
+// Type aliases
+
+// Traits
+pub(open) trait ClipboardDriver {
+  fn has_text(Self) -> Bool
+  fn has_image(Self) -> Bool
+  fn has_html(Self) -> Bool
+  fn has_files(Self) -> Bool
+  fn read_text(Self) -> String
+  fn write_text(Self, String) -> Unit
+  fn read_html(Self) -> String?
+  fn write_item(Self, String, html~ : String?) -> Unit
+  fn read_image_rgba(Self) -> ClipboardImageRgba?
+  fn write_image_rgba(Self, ClipboardImageRgba) -> Result[Unit, String]
+  fn read_files(Self) -> Array[String]
+  fn write_files(Self, Array[String]) -> Unit
+  fn write_concealed_text(Self, String) -> Bool = _
+}

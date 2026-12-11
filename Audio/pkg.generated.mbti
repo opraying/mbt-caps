@@ -1,0 +1,177 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps/Audio"
+
+import {
+  "opraying/webaudio/WebAudio",
+  "opraying/webaudio/WebAudioPcm",
+}
+
+// Values
+pub const AUDIO_EVENT_POLL_LIMIT : Int32 = 256
+
+pub const AUDIO_MAX_CHANNELS : Int32 = 2
+
+pub const AUDIO_MAX_STREAMS : Int32 = 4
+
+pub const AUDIO_RING_FRAMES : Int32 = 16384
+
+pub const RENDER_QUANTUM_FRAMES : Int32 = 128
+
+pub const WRITE_CHUNK_FRAMES : Int32 = 4096
+
+pub fn audio_frames_for_tick(Int32, Int32) -> Int32
+
+pub fn audio_rate_ok(Int32) -> Bool
+
+pub fn audio_rates() -> FixedArray[Int32]
+
+pub fn decode_wav(BytesView) -> @WebAudioPcm.WavPcm raise @WebAudioPcm.PcmError
+
+pub fn decode_wav_bytes(BytesView) -> @WebAudio.AudioBuffer raise @WebAudio.AudioError
+
+pub fn[T : @WebAudioPcm.AudioOps] drain_audio_events(T, (String) -> Unit) -> Unit
+
+pub fn encode_audio_buffer_wav(@WebAudio.AudioBuffer) -> Bytes raise @WebAudio.AudioError
+
+pub fn encode_audio_buffer_wav_f32(@WebAudio.AudioBuffer) -> Bytes raise @WebAudio.AudioError
+
+pub fn encode_wav_f32(ArrayView[Float], sample_rate~ : Int32, channels~ : Int32) -> Bytes raise @WebAudioPcm.PcmError
+
+pub fn encode_wav_pcm16(ArrayView[Float], sample_rate~ : Int32, channels~ : Int32) -> Bytes raise @WebAudioPcm.PcmError
+
+pub fn sniff_audio_format(BytesView) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @WebAudio {type AnalyserNode}
+
+pub using @WebAudio {type AudioBuffer}
+
+pub using @WebAudio {type AudioBufferSourceNode}
+
+pub using @WebAudio {type AudioContext}
+
+pub using @WebAudio {type AudioContextState}
+
+pub using @WebAudioPcm {type AudioCuePort}
+
+pub using @WebAudio {type AudioDestinationNode}
+
+pub using @WebAudio {type AudioError}
+
+pub using @WebAudioPcm {type AudioEvent}
+
+pub using @WebAudio {type AudioGraph}
+
+pub using @WebAudio {type AudioHost}
+
+pub using @WebAudio {type AudioLatencyCategory}
+
+pub using @WebAudio {type AudioListener}
+
+pub using @WebAudio {type AudioParam}
+
+pub using @WebAudio {type AudioSessionRegistry}
+
+pub using @WebAudio {type AudioTimestamp}
+
+pub using @WebAudioPcm {type AudioTransport}
+
+pub using @WebAudio {type AutomationRate}
+
+pub using @WebAudio {type BaseAudioContext}
+
+pub using @WebAudio {type BiquadFilterNode}
+
+pub using @WebAudio {type BiquadFilterType}
+
+pub using @WebAudio {type CaptureAudioOutputDriver}
+
+pub using @WebAudio {type CaptureAudioOutputStream}
+
+pub using @WebAudio {type ChannelCountMode}
+
+pub using @WebAudio {type ChannelInterpretation}
+
+pub using @WebAudio {type ChannelMergerNode}
+
+pub using @WebAudio {type ChannelSplitterNode}
+
+pub using @WebAudio {type ConstantSourceNode}
+
+pub using @WebAudio {type ConvolverNode}
+
+pub using @WebAudio {type DelayNode}
+
+pub using @WebAudio {type DistanceModelType}
+
+pub using @WebAudio {type DynamicsCompressorNode}
+
+pub using @WebAudio {type GainNode}
+
+pub using @WebAudio {type IIRFilterNode}
+
+pub using @WebAudio {type LoopbackAudioInputDriver}
+
+pub using @WebAudio {type LoopbackAudioInputStream}
+
+pub using @WebAudio {type MediaStreamAudioSourceNode}
+
+pub using @WebAudio {type NullAudioInputDriver}
+
+pub using @WebAudio {type NullAudioInputStream}
+
+pub using @WebAudio {type NullAudioOutputDriver}
+
+pub using @WebAudio {type NullAudioOutputStream}
+
+pub using @WebAudio {type OfflineAudioContext}
+
+pub using @WebAudio {type OscillatorNode}
+
+pub using @WebAudio {type OscillatorType}
+
+pub using @WebAudio {type OverSampleType}
+
+pub using @WebAudio {type PannerNode}
+
+pub using @WebAudio {type PanningModelType}
+
+pub using @WebAudioPcm {type PcmError}
+
+pub using @WebAudio {type PeriodicWave}
+
+pub using @WebAudio {type SoftwareAudioBackend}
+
+pub using @WebAudio {type StereoPannerNode}
+
+pub using @WebAudio {type WavAudioCodecDriver}
+
+pub using @WebAudioPcm {type WavPcm}
+
+pub using @WebAudioPcm {type WavPlayer}
+
+pub using @WebAudioPcm {type WavPlayerStats}
+
+pub using @WebAudio {type WaveShaperNode}
+
+pub using @WebAudio {trait AudioBackend}
+
+pub using @WebAudio {trait AudioCodecDriver}
+
+pub using @WebAudio {trait AudioInputDriver}
+
+pub using @WebAudio {trait AudioInputStreamHandle}
+
+pub using @WebAudio {trait AudioNode}
+
+pub using @WebAudioPcm {trait AudioOps}
+
+pub using @WebAudio {trait AudioOutputDriver}
+
+pub using @WebAudio {trait AudioOutputStreamHandle}
+
+// Traits

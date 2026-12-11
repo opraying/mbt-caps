@@ -1,0 +1,328 @@
+///|
+/// One op of a capability namespace: its typed signature and handler.
+///
+/// `dispatch` checks the guest arguments against `args` before calling
+/// `handler`, so the handler reads them with the `arg_*` helpers without
+/// re-validating. A `hidden` op is served but left out of the TypeScript
+/// declaration (compatibility ops such as `pollEvents`).
+pub(all) struct OpSpec[H] {
+  name : String
+  args : Array[(String, TypeDesc)]
+  ret : TypeDesc
+  doc : String
+  hidden : Bool
+  handler : (H, Array[@HostValue.HostArg]) -> Result[
+    @HostValue.HostRet,
+    @HostValue.HostError,
+  ]
+}
+
+///|
+pub fn[H] OpSpec::new(
+  name : String,
+  args~ : Array[(String, TypeDesc)] = [],
+  ret~ : TypeDesc = Void,
+  doc~ : String = "",
+  hidden~ : Bool = false,
+  handler : (H, Array[@HostValue.HostArg]) -> Result[
+    @HostValue.HostRet,
+    @HostValue.HostError,
+  ],
+) -> OpSpec[H] {
+  { name, args, ret, doc, hidden, handler, }
+}
+
+///|
+/// How a channel's events are delivered.
+#derive(Eq, Debug)
+pub(all) enum EventKind {
+  /// Only the latest payload matters; undelivered older ones are dropped.
+  State
+  /// Every payload is delivered, in order.
+  Stream
+}
+
+///|
+/// One host-to-guest event channel of a capability.
+///
+/// - `payload`: the shape of one event (validated in tests and debug paths).
+/// - `buffer`: how many undelivered events the engine keeps for the channel
+///   while the guest has no listener; the oldest are dropped first.
+/// - `survives_reload`: whether undelivered events are kept across a guest
+///   reload (`false` drops them).
+/// - `poll_op`: name of a compatibility pull op that returns the channel's
+///   undelivered events as a JSON array (`None` when push only).
+#derive(Eq, Debug)
+pub(all) struct EventSpec {
+  channel : String
+  kind : EventKind
+  payload : TypeDesc
+  buffer : Int32
+  survives_reload : Bool
+  poll_op : String?
+  doc : String
+}
+
+///|
+pub fn EventSpec::new(
+  channel : String,
+  payload : TypeDesc,
+  kind~ : EventKind = Stream,
+  buffer~ : Int32 = 256,
+  survives_reload~ : Bool = false,
+  poll_op~ : String? = None,
+  doc~ : String = "",
+) -> EventSpec {
+  { channel, kind, payload, buffer, survives_reload, poll_op, doc, }
+}
+
+///|
+/// Name of the TypeScript subscription helper of a stream channel:
+/// `on<Channel>Event` (`tray` -> `onTrayEvent`, `deep_link` ->
+/// `onDeepLinkEvent`).
+pub fn EventSpec::helper_name(self : EventSpec) -> String {
+  "on" + pascal_case(self.channel) + "Event"
+}
+
+///|
+/// Declarative description of one capability namespace: its ops, events and
+/// named types. Engines mount it generically; `to_dts` derives the guest
+/// TypeScript declaration from the same data.
+pub(all) struct CapTable[H] {
+  ns : String
+  doc : String
+  types : Array[NamedType]
+  ops : Array[OpSpec[H]]
+  events : Array[EventSpec]
+}
+
+///|
+pub fn[H] CapTable::new(
+  ns : String,
+  ops : Array[OpSpec[H]],
+  events~ : Array[EventSpec] = [],
+  types~ : Array[NamedType] = [],
+  doc~ : String = "",
+) -> CapTable[H] {
+  { ns, doc, types, ops, events, }
+}
+
+///|
+/// Every op name, in table order (hidden ops included: they are served).
+pub fn[H] CapTable::names(self : CapTable[H]) -> Array[String] {
+  self.ops.map(fn(op) { op.name })
+}
+
+///|
+pub fn[H] CapTable::find(self : CapTable[H], op : String) -> OpSpec[H]? {
+  for spec in self.ops {
+    if spec.name == op {
+      return Some(spec)
+    }
+  }
+  None
+}
+
+///|
+pub fn[H] CapTable::event(self : CapTable[H], channel : String) -> EventSpec? {
+  for ev in self.events {
+    if ev.channel == channel {
+      return Some(ev)
+    }
+  }
+  None
+}
+
+///|
+/// Check `args` against op `op` and return them normalized: one entry per
+/// declared argument (absent optional ones as `Undef`), legacy boolean
+/// spellings (`1` / `0`, `"true"` / `"false"`) as `Bool`.
+pub fn[H] CapTable::check_args(
+  self : CapTable[H],
+  op : String,
+  args : Array[@HostValue.HostArg],
+) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
+  match self.find(op) {
+    Some(spec) => check_op_args(self.ns, spec.name, spec.args, args, self.types)
+    None => Err(@HostValue.HostError::unsupported_op("\{self.ns}.\{op}"))
+  }
+}
+
+///|
+/// Validate the arguments, then run the op's handler. An unknown op is
+/// `unsupported_op`; bad arity or types are `bad_args`.
+pub fn[H] CapTable::dispatch(
+  self : CapTable[H],
+  host : H,
+  op : String,
+  args : Array[@HostValue.HostArg],
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  match self.find(op) {
+    Some(spec) =>
+      match check_op_args(self.ns, spec.name, spec.args, args, self.types) {
+        Ok(checked) => (spec.handler)(host, checked)
+        Err(e) => Err(e)
+      }
+    None => Err(@HostValue.HostError::unsupported_op("\{self.ns}.\{op}"))
+  }
+}
+
+///|
+/// Check an event payload against its channel's descriptor.
+pub fn[H] CapTable::check_payload(
+  self : CapTable[H],
+  channel : String,
+  payload : Json,
+) -> Result[Unit, String] {
+  match self.event(channel) {
+    Some(ev) => ev.payload.check_json(payload, types=self.types, at=channel)
+    None => Err("unknown event channel \{self.ns}.\{channel}")
+  }
+}
+
+///|
+fn check_op_args(
+  ns : String,
+  op : String,
+  params : Array[(String, TypeDesc)],
+  args : Array[@HostValue.HostArg],
+  types : Array[NamedType],
+) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
+  let n = params.length()
+  if args.length() > n {
+    return Err(
+      @HostValue.HostError::bad_args(
+        "\{ns}.\{op}: expects at most \{n} argument(s), got \{args.length()}",
+      ),
+    )
+  }
+  let out : Array[@HostValue.HostArg] = []
+  for i, param in params {
+    let (name, ty) = param
+    let arg = if i < args.length() { args[i] } else { Undef }
+    match check_arg(ty, arg, types) {
+      Ok(v) => out.push(v)
+      Err(why) =>
+        return Err(
+          @HostValue.HostError::bad_args(
+            "\{ns}.\{op}: argument \{i + 1} (\{name}) \{why}",
+          ),
+        )
+    }
+  }
+  Ok(out)
+}
+
+///|
+fn arg_kind(arg : @HostValue.HostArg) -> String {
+  match arg {
+    Undef => "undefined"
+    Null => "null"
+    Bool(_) => "boolean"
+    Number(_) => "number"
+    Str(_) => "string"
+    Bytes(_) => "bytes"
+  }
+}
+
+///|
+fn check_arg(
+  ty : TypeDesc,
+  arg : @HostValue.HostArg,
+  types : Array[NamedType],
+) -> Result[@HostValue.HostArg, String] {
+  let resolved = match resolve(ty, types) {
+    Ok(t) => t
+    Err(e) => return Err(e)
+  }
+  let expected = fn() { Err("expects \{ty.label()}, got \{arg_kind(arg)}") }
+  match (resolved, arg) {
+    (Opt(_), Undef | Null) => Ok(Undef)
+    (Opt(inner), _) => check_arg(inner, arg, types)
+    (Str, Str(_)) => Ok(arg)
+    (Num, Number(_)) => Ok(arg)
+    (Int, Number(n)) =>
+      if is_int32(n) {
+        Ok(arg)
+      } else {
+        Err("expects integer, got \{n}")
+      }
+    (Bool, Bool(_)) => Ok(arg)
+    // Legacy wire spellings of a boolean (string-only bridges, 0/1 flags).
+    (Bool, Number(n)) => Ok(Bool(n != 0.0))
+    (Bool, Str("true")) => Ok(Bool(true))
+    (Bool, Str("false")) => Ok(Bool(false))
+    (Bytes, Bytes(_)) => Ok(arg)
+    (Enum(cases), Str(s)) =>
+      if cases.contains(s) {
+        Ok(arg)
+      } else {
+        Err("expects \{resolved.label()}, got \"\{s}\"")
+      }
+    (Json | Record(_) | List(_) | Tagged(_, _), Str(text)) => {
+      let parsed : Json = @json.parse(text) catch {
+        _ => return Err("expects \{ty.label()} as JSON, got invalid JSON")
+      }
+      match resolved.check_json(parsed, types~, at="value") {
+        Ok(_) => Ok(arg)
+        Err(e) => Err("is not \{ty.label()}: \{e}")
+      }
+    }
+    _ => expected()
+  }
+}
+
+///|
+/// The checked argument at `index` as an `Int` (0 when absent).
+pub fn arg_int(args : ArrayView[@HostValue.HostArg], index : Int32) -> Int32 {
+  match @HostValue.arg_number(args, index) {
+    Some(n) => n.to_int()
+    None => 0
+  }
+}
+
+///|
+/// The checked argument at `index` as a string, `None` when absent.
+pub fn arg_opt_str(
+  args : ArrayView[@HostValue.HostArg],
+  index : Int32,
+) -> String? {
+  if index >= 0 && index < args.length() && args[index] is Str(s) {
+    Some(s)
+  } else {
+    None
+  }
+}
+
+///|
+/// The checked structured argument at `index` (JSON text) parsed, `Null`
+/// when absent.
+pub fn arg_json(args : ArrayView[@HostValue.HostArg], index : Int32) -> Json {
+  match arg_opt_str(args, index) {
+    Some(text) => @json.parse(text) catch { _ => Json::null() }
+    None => Json::null()
+  }
+}
+
+///|
+fn pascal_case(s : String) -> String {
+  let sb = StringBuilder()
+  let mut upper = true
+  for c in s {
+    if c == '_' || c == '-' || c == '.' || c == ' ' {
+      upper = true
+    } else if upper {
+      sb.write_char(
+        if c >= 'a' && c <= 'z' {
+          Int32::unsafe_to_char(c.to_int() - 32)
+        } else {
+          c
+        },
+      )
+      upper = false
+    } else {
+      sb.write_char(c)
+    }
+  }
+  sb.to_string()
+}
