@@ -5,7 +5,7 @@
 
 name = "opraying/caps"
 
-version = "0.4.1"
+version = "0.4.2"
 
 repository = "https://github.com/opraying/mbt-caps"
 
@@ -32,6 +32,6 @@ description = "Portable OS capability contracts for MoonBit: driver traits, host
 
 import {
   "opraying/host-value@0.3.0",
-  "opraying/reactive@0.1.7",
-  "opraying/webaudio@0.5.13",
+  "opraying/reactive@0.1.8",
+  "opraying/webaudio@0.5.14",
 }
