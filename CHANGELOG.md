@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.1] - 2026-12-12
+
+_Milestone m0: pin-update._
+
 ## [0.4.0] - 2026-12-12
 
 _Milestone m0: pin-update, unpublished._
@@ -80,3 +84,4 @@ _Milestone m0: pin-update, unpublished._
   `CapPacket`, `WindowChrome`, `WindowSafeArea`, ...).
 - WebView and Video are not capabilities: they are ui-host view plugins.
 - GPU host wiring is not part of `CapBundle`; the app mounts it.
+
