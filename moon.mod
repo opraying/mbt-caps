@@ -32,6 +32,6 @@ description = "Portable OS capability contracts for MoonBit: driver traits, host
 
 import {
   "opraying/host-value@0.3.0",
-  "opraying/reactive@0.1.4",
+  "opraying/reactive@0.1.7",
   "opraying/webaudio@0.5.12",
 }
