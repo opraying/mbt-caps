@@ -399,5 +399,21 @@ test "CapSession::try_mount validates namespaces, enforces fail-fast duplicates,
   ignore(session.pump())
   session.mount(slot_ns2, mk_evt_mount("com.acme.two_renamed"))
   assert_eq(session.take_ns_channel("com.acme.two", "status"), [])
+
+  // Passive unsubscribed channel_backlogs do not keep has_pending() true (no busy-spin),
+  // while still replaying to a late-mounted subscriber.
+  session
+  .host(slot_ns1)
+  .unwrap()
+  .push({ channel: "status", payload: Json::string("late-backlog"), })
+  assert_true(session.has_pending())
+  ignore(session.pump())
+  assert_false(session.has_pending())
+  let late_seen : Array[Json] = []
+  let unsub_late = session.subscribe_ns("com.acme.one", "status", fn(p) {
+    late_seen.push(p)
+  })
+  assert_eq(late_seen, [Json::string("late-backlog")])
+  unsub_late()
   session.close()
 }

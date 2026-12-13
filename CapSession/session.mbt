@@ -528,18 +528,15 @@ pub fn CapSession::step_frame(self : CapSession) -> Bool {
 }
 
 ///|
-/// Whether pending async work, buffered events, or live mount events await delivery.
+/// Whether pending async work, stashed reload events, or live mount events await
+/// pumping. Passive unsubscribed `channel_backlogs` wait for late
+/// `subscribe()` / `take_*` without busy-spinning host frame loops.
 pub fn CapSession::has_pending(self : CapSession) -> Bool {
   if self.closed {
     return false
   }
   if !self.reload_stash.is_empty() || (self.bundle.core.has_pending)() {
     return true
-  }
-  for _channel, arr in self.channel_backlogs {
-    if !arr.is_empty() {
-      return true
-    }
   }
   for ns in self.mount_order {
     if self.mounts_by_ns.get(ns) is Some(cap) && (cap.has_pending)() {
