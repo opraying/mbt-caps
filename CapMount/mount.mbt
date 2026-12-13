@@ -127,6 +127,15 @@ pub fn[H] MountedCap::pump(self : MountedCap[H]) -> Array[CapEvent] {
 }
 
 ///|
+/// Remove and return pending events without running `pump` (when live).
+pub fn[H] MountedCap::take_events(self : MountedCap[H]) -> Array[CapEvent] {
+  match self.host {
+    Some(h) => (self.mount.take_events)(h)
+    None => []
+  }
+}
+
+///|
 /// Advance frame-synchronized host work (when live); returns `true` if another
 /// frame wakeup is needed.
 pub fn[H] MountedCap::step_frame(self : MountedCap[H]) -> Bool {

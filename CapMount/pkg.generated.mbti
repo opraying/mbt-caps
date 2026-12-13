@@ -25,6 +25,7 @@ pub struct AnyMountedCap {
   ensure_live : () -> Unit
   dispatch : (String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
   pump : () -> Array[CapEvent]
+  take_events : () -> Array[CapEvent]
   step_frame : () -> Bool
   has_pending : () -> Bool
   reload : () -> Unit
@@ -93,6 +94,7 @@ pub fn[H] MountedCap::is_live(Self[H]) -> Bool
 pub fn[H] MountedCap::pump(Self[H]) -> Array[CapEvent]
 pub fn[H] MountedCap::reload(Self[H]) -> Unit
 pub fn[H] MountedCap::step_frame(Self[H]) -> Bool
+pub fn[H] MountedCap::take_events(Self[H]) -> Array[CapEvent]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReloadPolicy {

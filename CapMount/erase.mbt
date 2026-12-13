@@ -82,6 +82,7 @@ pub struct AnyMountedCap {
     @HostValue.HostError,
   ]
   pump : () -> Array[CapEvent]
+  take_events : () -> Array[CapEvent]
   step_frame : () -> Bool
   has_pending : () -> Bool
   reload : () -> Unit
@@ -145,6 +146,7 @@ fn[H] build_any_mounted(
     ensure_live: fn() { ignore(cap.host()) },
     dispatch: fn(op, args) { cap.dispatch(op, args) },
     pump: fn() { cap.pump() },
+    take_events: fn() { cap.take_events() },
     step_frame: fn() { cap.step_frame() },
     has_pending: fn() { cap.has_pending() },
     reload: fn() { cap.reload() },
