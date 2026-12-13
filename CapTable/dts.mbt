@@ -42,44 +42,33 @@ fn ts_type(
       } else {
         cases.map(fn(c) { Json::string(c).stringify() }).join(" | ")
       }
-    Record(fields) =>
+    Record(fields) => inline_fields(fields, [], indent, types)
+    List(item) => {
+      let t = ts_type(item, Data, indent, types)
+      let t = if needs_parens(t) { "(\{t})" } else { t }
       match pos {
-        Ret => "string"
-        _ => inline_fields(fields, [], indent, types)
+        Arg => "readonly \{t}[]"
+        _ => "\{t}[]"
       }
-    List(item) =>
-      match pos {
-        Ret => "string"
-        _ => {
-          let t = ts_type(item, Data, indent, types)
-          let t = if needs_parens(t) { "(\{t})" } else { t }
-          match pos {
-            Arg => "readonly \{t}[]"
-            _ => "\{t}[]"
-          }
-        }
-      }
+    }
     Tagged(tag, variants) =>
-      match pos {
-        Ret => "string"
-        _ =>
-          variants
-          .map(fn(v) {
-            inline_fields(
-              v.fields,
-              [(tag, Json::string(v.tag).stringify())],
-              indent,
-              types,
-            )
-          })
-          .join(" | ")
-      }
+      variants
+      .map(fn(v) {
+        inline_fields(
+          v.fields,
+          [(tag, Json::string(v.tag).stringify())],
+          indent,
+          types,
+        )
+      })
+      .join(" | ")
     Ref(name) =>
       match pos {
         Ret =>
           match resolve(Ref(name), types) {
-            Ok(Void | Str | Int | Num | Bool | Bytes | Enum(_)) => name
-            _ => "string"
+            Ok(Json) => "string"
+            Ok(_) => name
+            Err(_) => "string"
           }
         _ => name
       }

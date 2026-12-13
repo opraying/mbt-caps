@@ -382,3 +382,51 @@ test "multi-hop Ref resolution, cycle guard, and Ref-to-scalar dts/facade genera
   )
   assert_false(facade.contains("legacyPoll"))
 }
+
+///|
+test "to_dts and to_mbt_js_facade handle structured Record/List/Tagged/Ref returns while keeping Json as string" {
+  let t : @CapTable.CapTable[Counter] = @CapTable.CapTable::new(
+    "com.acme.vision",
+    types=[
+      @CapTable.NamedType::new(
+        "Det",
+        Record([@CapTable.Field::new("label", Str)]),
+      ),
+      @CapTable.NamedType::new("RawJson", Json),
+    ],
+    [
+      @CapTable.OpSpec::new("detect", ret=List(Ref("Det")), fn(_c, _args) {
+        Ok(Str("[]"))
+      }),
+      @CapTable.OpSpec::new(
+        "summary",
+        ret=Record([@CapTable.Field::new("ok", Bool)]),
+        fn(_c, _args) { Ok(Str("{\"ok\":true}")) },
+      ),
+      @CapTable.OpSpec::new(
+        "stateEvent",
+        ret=Tagged("kind", [@CapTable.Variant::new("idle", [])]),
+        fn(_c, _args) { Ok(Str("{\"kind\":\"idle\"}")) },
+      ),
+      @CapTable.OpSpec::new("lastDet", ret=Opt(Ref("Det")), fn(_c, _args) {
+        Ok(Undef)
+      }),
+      @CapTable.OpSpec::new("rawInfo", ret=Ref("RawJson"), fn(_c, _args) {
+        Ok(Str("{}"))
+      }),
+    ],
+  )
+  let dts = t.to_dts()
+  assert_true(dts.contains("function detect(): Det[];"))
+  assert_true(dts.contains("function summary(): { ok: boolean };"))
+  assert_true(dts.contains("function stateEvent(): { kind: \"idle\" };"))
+  assert_true(dts.contains("function lastDet(): Det | null;"))
+  assert_true(dts.contains("function rawInfo(): string;"))
+
+  let facade = t.to_mbt_js_facade()
+  assert_true(
+    facade.contains(
+      "typeof (__r) === \"string\" ? (__r) : (JSON.stringify(__r) ?? \"null\")",
+    ),
+  )
+}

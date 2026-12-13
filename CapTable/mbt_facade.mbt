@@ -161,11 +161,26 @@ fn js_copy_bytes_expr(expr : String) -> String {
 }
 
 ///|
-fn js_normalize_ret(expr : String, ty : TypeDesc) -> String {
+fn needs_ret_normalize(ty : TypeDesc, types : ArrayView[NamedType]) -> Bool {
+  ty is Bytes ||
+  ty is Int ||
+  ty is Bool ||
+  ty is Json ||
+  ty.is_structured(types~)
+}
+
+///|
+fn js_normalize_ret(
+  expr : String,
+  ty : TypeDesc,
+  types : ArrayView[NamedType],
+) -> String {
   match ty {
     Bytes => js_copy_bytes_expr(expr)
     Int => "((\{expr}) | 0)"
     Bool => "Boolean(\{expr})"
+    _ if ty.is_structured(types~) || ty is Json =>
+      "(typeof (\{expr}) === \"string\" ? (\{expr}) : (JSON.stringify(\{expr}) ?? \"null\"))"
     _ => expr
   }
 }
@@ -250,10 +265,10 @@ pub fn render_mbt_js_facade(
       let call_expr = "h[\{op_json}](\{call_args.join(", ")})"
       if ret_inner is Void {
         sb.write_string("  #|   \{call_expr};\n")
-      } else if ret_inner is Bytes || ret_inner is Int || ret_inner is Bool {
+      } else if needs_ret_normalize(ret_inner, types) {
         sb.write_string("  #|   const __r = \{call_expr};\n")
         sb.write_string(
-          "  #|   return \{js_normalize_ret("__r", ret_inner)};\n",
+          "  #|   return \{js_normalize_ret("__r", ret_inner, types)};\n",
         )
       } else {
         sb.write_string("  #|   return \{call_expr};\n")
@@ -327,14 +342,14 @@ pub fn render_mbt_js_facade(
           "  #|   if (__r === null || __r === undefined) { __on_none(); return; }\n",
         )
         sb.write_string(
-          "  #|   __on_some(\{js_normalize_ret("__r", ret_inner)});\n",
+          "  #|   __on_some(\{js_normalize_ret("__r", ret_inner, types)});\n",
         )
       } else if ret_inner is Void {
         sb.write_string("  #|   \{call_expr};\n")
-      } else if ret_inner is Bytes || ret_inner is Int || ret_inner is Bool {
+      } else if needs_ret_normalize(ret_inner, types) {
         sb.write_string("  #|   const __r = \{call_expr};\n")
         sb.write_string(
-          "  #|   return \{js_normalize_ret("__r", ret_inner)};\n",
+          "  #|   return \{js_normalize_ret("__r", ret_inner, types)};\n",
         )
       } else {
         sb.write_string("  #|   return \{call_expr};\n")

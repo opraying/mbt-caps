@@ -21,6 +21,13 @@ extern "js" fn install_mock_camera_host_js() -> Unit =
   #|     echoRaw(data) {
   #|       return new DataView(data.buffer, data.byteOffset, data.byteLength);
   #|     },
+  #|     getSummary(asString) {
+  #|       return asString ? '{"label":"cached"}' : { label: "parsed" };
+  #|     },
+  #|     getOptSummary(kind) {
+  #|       if (kind === 0) return null;
+  #|       return kind === 1 ? '{"label":"str"}' : { label: "obj" };
+  #|     },
   #|     onDetectionEvent(cb) {
   #|       subs.push(cb);
   #|       return () => {};
@@ -120,6 +127,46 @@ pub extern "js" fn com__acme__camera_ai_on_detection_event(
   #| }
 
 ///|
+
+///|
+pub extern "js" fn com__acme__camera_ai_get_summary(as_string : Bool) -> String =
+  #| (__p0) => {
+  #|   const h = globalThis.__host && globalThis.__host["com.acme.camera_ai"];
+  #|   if (!h || typeof h["getSummary"] !== "function") {
+  #|     throw new Error("capability not mounted: com.acme.camera_ai.getSummary");
+  #|   }
+  #|   const __r = h["getSummary"](__p0);
+  #|   return (typeof (__r) === "string" ? (__r) : (JSON.stringify(__r) ?? "null"));
+  #| }
+
+///|
+extern "js" fn __ffi_com__acme__camera_ai_get_opt_summary(
+  __val_p0 : Int32,
+  __on_some : (String) -> Unit,
+  __on_none : () -> Unit,
+) -> Unit =
+  #| (__p0, __on_some, __on_none) => {
+  #|   const h = globalThis.__host && globalThis.__host["com.acme.camera_ai"];
+  #|   if (!h || typeof h["getOptSummary"] !== "function") {
+  #|     throw new Error("capability not mounted: com.acme.camera_ai.getOptSummary");
+  #|   }
+  #|   const __r = h["getOptSummary"](__p0);
+  #|   if (__r === null || __r === undefined) { __on_none(); return; }
+  #|   __on_some((typeof (__r) === "string" ? (__r) : (JSON.stringify(__r) ?? "null")));
+  #| }
+
+///|
+pub fn com__acme__camera_ai_get_opt_summary(kind : Int32) -> String? {
+  let __res : Ref[String?] = { val: None, }
+  __ffi_com__acme__camera_ai_get_opt_summary(
+    kind,
+    fn(v) { __res.val = Some(v) },
+    fn() { __res.val = None },
+  )
+  __res.val
+}
+
+///|
 test "generated MBT-JS facade compiles under --target js and preserves Bytes/Opt/Int/Event semantics" {
   install_mock_camera_host_js()
   let src = b"\x01\x02\x03"
@@ -146,5 +193,17 @@ test "generated MBT-JS facade compiles under --target js and preserves Bytes/Opt
   )
   assert_true(
     (@json.parse(seen[1]) catch { _ => Json::string("bad") }) == Json::null(),
+  )
+  // Both raw JSON string and pre-parsed JS object structured returns normalize cleanly.
+  assert_eq(com__acme__camera_ai_get_summary(true), "{\"label\":\"cached\"}")
+  assert_eq(com__acme__camera_ai_get_summary(false), "{\"label\":\"parsed\"}")
+  assert_eq(com__acme__camera_ai_get_opt_summary(0), None)
+  assert_eq(
+    com__acme__camera_ai_get_opt_summary(1),
+    Some("{\"label\":\"str\"}"),
+  )
+  assert_eq(
+    com__acme__camera_ai_get_opt_summary(2),
+    Some("{\"label\":\"obj\"}"),
   )
 }
