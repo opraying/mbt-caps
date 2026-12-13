@@ -117,22 +117,32 @@ fn json_kind(j : Json) -> String {
 }
 
 ///|
-/// Resolve `Ref` names against a table's named types.
+/// Resolve `Ref` names recursively against a table's named types, guarding
+/// against self/mutual reference cycles.
 fn resolve(
   ty : TypeDesc,
   types : ArrayView[NamedType],
 ) -> Result[TypeDesc, String] {
-  match ty {
-    Ref(name) => {
-      for nt in types {
-        if nt.name == name {
-          return Ok(nt.ty)
-        }
-      }
-      Err("unknown type \{name}")
+  let seen : Array[String] = []
+  let mut cur = ty
+  while cur is Ref(name) {
+    if seen.contains(name) {
+      return Err("cyclic type reference \{name}")
     }
-    other => Ok(other)
+    seen.push(name)
+    let mut found : TypeDesc? = None
+    for nt in types {
+      if nt.name == name {
+        found = Some(nt.ty)
+        break
+      }
+    }
+    match found {
+      Some(next) => cur = next
+      None => return Err("unknown type \{name}")
+    }
   }
+  Ok(cur)
 }
 
 ///|

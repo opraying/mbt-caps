@@ -373,6 +373,10 @@ test "NotificationSession and DndSession isolate close_all and reload per sessio
   assert_eq(ds1.pending_len(), 0)
   assert_true(ds1.is_attached())
   assert_eq(ds2.drain_events().length(), 1)
+  ds1.clear_for_reload()
+  assert_true(ds1.is_attached())
+  assert_eq(ds1.pending_len(), 0)
   ds1.reset_for_reload()
+  assert_false(ds1.is_attached())
   ds2.reset_for_reload()
 }

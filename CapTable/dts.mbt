@@ -13,7 +13,12 @@ fn needs_parens(s : String) -> Bool {
 }
 
 ///|
-fn ts_type(ty : TypeDesc, pos : Pos, indent : String) -> String {
+fn ts_type(
+  ty : TypeDesc,
+  pos : Pos,
+  indent : String,
+  types : ArrayView[NamedType],
+) -> String {
   match ty {
     Void => "void"
     Str => "string"
@@ -25,7 +30,7 @@ fn ts_type(ty : TypeDesc, pos : Pos, indent : String) -> String {
         _ => "Uint8Array"
       }
     Opt(inner) => {
-      let t = ts_type(inner, pos, indent)
+      let t = ts_type(inner, pos, indent, types)
       match pos {
         Ret => t + " | null"
         _ => t + " | undefined"
@@ -40,13 +45,13 @@ fn ts_type(ty : TypeDesc, pos : Pos, indent : String) -> String {
     Record(fields) =>
       match pos {
         Ret => "string"
-        _ => inline_fields(fields, [], indent)
+        _ => inline_fields(fields, [], indent, types)
       }
     List(item) =>
       match pos {
         Ret => "string"
         _ => {
-          let t = ts_type(item, Data, indent)
+          let t = ts_type(item, Data, indent, types)
           let t = if needs_parens(t) { "(\{t})" } else { t }
           match pos {
             Arg => "readonly \{t}[]"
@@ -64,13 +69,18 @@ fn ts_type(ty : TypeDesc, pos : Pos, indent : String) -> String {
               v.fields,
               [(tag, Json::string(v.tag).stringify())],
               indent,
+              types,
             )
           })
           .join(" | ")
       }
     Ref(name) =>
       match pos {
-        Ret => "string"
+        Ret =>
+          match resolve(Ref(name), types) {
+            Ok(Void | Str | Int | Num | Bool | Bytes | Enum(_)) => name
+            _ => "string"
+          }
         _ => name
       }
     Json =>
@@ -82,10 +92,14 @@ fn ts_type(ty : TypeDesc, pos : Pos, indent : String) -> String {
 }
 
 ///|
-fn field_decl(f : Field, indent : String) -> String {
+fn field_decl(
+  f : Field,
+  indent : String,
+  types : ArrayView[NamedType],
+) -> String {
   match f.ty {
-    Opt(inner) => "\{f.name}?: \{ts_type(inner, Data, indent)}"
-    ty => "\{f.name}: \{ts_type(ty, Data, indent)}"
+    Opt(inner) => "\{f.name}?: \{ts_type(inner, Data, indent, types)}"
+    ty => "\{f.name}: \{ts_type(ty, Data, indent, types)}"
   }
 }
 
@@ -94,10 +108,11 @@ fn inline_fields(
   fields : Array[Field],
   leading : Array[(String, String)],
   indent : String,
+  types : ArrayView[NamedType],
 ) -> String {
   let parts : Array[String] = leading.map(fn(p) { "\{p.0}: \{p.1}" })
   for f in fields {
-    parts.push(field_decl(f, indent))
+    parts.push(field_decl(f, indent, types))
   }
   if parts.is_empty() {
     "{}"
@@ -109,19 +124,25 @@ fn inline_fields(
 ///|
 fn write_doc(sb : StringBuilder, indent : String, doc : String) -> Unit {
   if doc != "" {
-    sb.write_string("\{indent}/** \{doc} */\n")
+    let safe = doc.replace_all(old="*/", new="*\\/")
+    sb.write_string("\{indent}/** \{safe} */\n")
   }
 }
 
 ///|
-fn write_named(sb : StringBuilder, nt : NamedType, indent : String) -> Unit {
+fn write_named(
+  sb : StringBuilder,
+  nt : NamedType,
+  indent : String,
+  types : ArrayView[NamedType],
+) -> Unit {
   write_doc(sb, indent, nt.doc)
   match nt.ty {
     Record(fields) => {
       sb.write_string("\{indent}interface \{nt.name} {\n")
       for f in fields {
         write_doc(sb, indent + "  ", f.doc)
-        sb.write_string("\{indent}  \{field_decl(f, indent + "  ")};\n")
+        sb.write_string("\{indent}  \{field_decl(f, indent + "  ", types)};\n")
       }
       sb.write_string("\{indent}}\n")
     }
@@ -133,6 +154,7 @@ fn write_named(sb : StringBuilder, nt : NamedType, indent : String) -> Unit {
           v.fields,
           [(tag, Json::string(v.tag).stringify())],
           indent + "  ",
+          types,
         )
         let end = if i == variants.length() - 1 { ";" } else { "" }
         sb.write_string("\{indent}  | \{body}\{end}\n")
@@ -140,13 +162,16 @@ fn write_named(sb : StringBuilder, nt : NamedType, indent : String) -> Unit {
     }
     ty =>
       sb.write_string(
-        "\{indent}type \{nt.name} = \{ts_type(ty, Data, indent)};\n",
+        "\{indent}type \{nt.name} = \{ts_type(ty, Data, indent, types)};\n",
       )
   }
 }
 
 ///|
-fn ts_params(params : Array[(String, TypeDesc)]) -> String {
+fn ts_params(
+  params : Array[(String, TypeDesc)],
+  types : ArrayView[NamedType],
+) -> String {
   // An optional parameter renders as `name?` only when every later one is
   // optional too.
   let mut trailing_opt = params.length()
@@ -158,31 +183,36 @@ fn ts_params(params : Array[(String, TypeDesc)]) -> String {
     let (name, ty) = p
     match ty {
       Opt(inner) if i >= trailing_opt =>
-        parts.push("\{name}?: \{ts_type(inner, Arg, "")}")
-      _ => parts.push("\{name}: \{ts_type(ty, Arg, "")}")
+        parts.push("\{name}?: \{ts_type(inner, Arg, "", types)}")
+      _ => parts.push("\{name}: \{ts_type(ty, Arg, "", types)}")
     }
   }
   parts.join(", ")
 }
 
 ///|
-fn payload_type_name(ev : EventSpec) -> String {
+fn payload_type_name(ev : EventSpec, types : ArrayView[NamedType]) -> String {
   match ev.payload {
     Ref(name) => name
-    ty => ts_type(ty, Data, "  ")
+    ty => ts_type(ty, Data, "  ", types)
   }
 }
 
 ///|
 /// Valid TypeScript namespace identifier for `ns`: simple names stay verbatim,
-/// dotted reverse-DNS namespaces replace `.` with `_`.
+/// dotted reverse-DNS namespaces replace `.` with `__` so `"com.acme_ai"` and
+/// `"com_acme.ai"` remain distinct.
 pub fn ts_namespace_ident(ns : String) -> String {
   if !ns.contains(".") {
     return ns
   }
   let sb = StringBuilder()
   for c in ns {
-    sb.write_char(if c == '.' { '_' } else { c })
+    if c == '.' {
+      sb.write_string("__")
+    } else {
+      sb.write_char(c)
+    }
   }
   sb.to_string()
 }
@@ -218,7 +248,7 @@ pub fn render_namespace_dts(
   write_doc(sb, "", doc)
   sb.write_string("export declare namespace \{ts_namespace_ident(ns)} {\n")
   for nt in types {
-    write_named(sb, nt, "  ")
+    write_named(sb, nt, "  ", types)
     sb.write_string("\n")
   }
   for op in ops {
@@ -228,7 +258,7 @@ pub fn render_namespace_dts(
     }
     write_doc(sb, "  ", op_doc)
     sb.write_string(
-      "  function \{name}(\{ts_params(args)}): \{ts_type(ret, Ret, "  ")};\n",
+      "  function \{name}(\{ts_params(args, types)}): \{ts_type(ret, Ret, "  ", types)};\n",
     )
   }
   for ev in events {
@@ -238,7 +268,7 @@ pub fn render_namespace_dts(
       ev.doc + " Returns the unsubscribe function."
     }
     write_doc(sb, "  ", ev_doc)
-    let payload = payload_type_name(ev)
+    let payload = payload_type_name(ev, types)
     sb.write_string(
       "  function \{ev.helper_name()}(cb: (event: \{payload}) => void): () => void;\n",
     )

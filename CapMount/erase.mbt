@@ -210,7 +210,13 @@ pub fn AnyMountedCap::to_mbt_js_facade(self : AnyMountedCap) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
-  @CapTable.render_mbt_js_facade(self.ns, self.doc, op_meta, self.events)
+  @CapTable.render_mbt_js_facade(
+    self.ns,
+    self.doc,
+    self.types,
+    op_meta,
+    self.events,
+  )
 }
 
 ///|

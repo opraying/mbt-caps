@@ -26,9 +26,11 @@ pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
 pub struct CapSession {
   // private fields
 }
+pub fn CapSession::add_wake_listener(Self, () -> Unit) -> () -> Unit
 pub fn CapSession::bundle(Self) -> @CapBundle.NativeCapBundle
 pub fn CapSession::close(Self) -> Unit
 pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::has_ns_subscribers(Self, String, String) -> Bool
 pub fn CapSession::has_pending(Self) -> Bool
 pub fn CapSession::has_subscribers(Self, String) -> Bool
 pub fn[H] CapSession::host(Self, @CapMount.CapSlot[H]) -> H?
@@ -47,6 +49,7 @@ pub fn CapSession::set_wake(Self, () -> Unit) -> Unit
 pub fn CapSession::stash_reload_event(Self, String, String, @json.Json, deliver_to_subscribers? : Bool) -> Unit
 pub fn CapSession::step_frame(Self) -> Bool
 pub fn CapSession::subscribe(Self, String, (@json.Json) -> Unit, replay_backlog? : Bool) -> () -> Unit
+pub fn CapSession::subscribe_ns(Self, String, String, (@json.Json) -> Unit, replay_backlog? : Bool) -> () -> Unit
 pub fn CapSession::take_channel(Self, String) -> Array[@json.Json]
 pub fn CapSession::take_ns_channel(Self, String, String) -> Array[@json.Json]
 pub fn CapSession::to_host_caps_dts(Self, header? : String) -> String

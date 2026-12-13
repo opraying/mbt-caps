@@ -148,6 +148,13 @@ pub fn DndSession::clear_queue(self : DndSession) -> Unit {
 }
 
 ///|
+/// Clear this session's buffered events without detaching its active listener
+/// (safe for live-session reloads).
+pub fn DndSession::clear_for_reload(self : DndSession) -> Unit {
+  self.pending.clear()
+}
+
+///|
 pub fn DndSession::reset_for_reload(self : DndSession) -> Unit {
   self.detach()
   self.pending.clear()

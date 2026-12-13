@@ -114,6 +114,7 @@ priv struct ReloadStashItem {
   channel : String
   payload : Json
   deliver_to_subscribers : Bool
+  emit_to_pump : Bool
 }
 
 ///|
@@ -139,6 +140,8 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 pub struct CapSession {
   priv scope : SessionScope
   priv wake_fn : Ref[() -> Unit]
+  priv wake_listeners : Array[(Int32, () -> Unit)]
+  priv mut next_wake_id : Int32
   priv bundle : @CapBundle.NativeCapBundle
   priv mounts_by_ns : Map[String, @CapMount.AnyMountedCap]
   priv mounts_by_slot : Map[Int32, @CapMount.AnyMountedCap]
@@ -146,6 +149,7 @@ pub struct CapSession {
   priv channel_backlogs : Map[String, Array[Json]]
   priv reload_stash : Array[ReloadStashItem]
   priv subscribers : Map[String, Array[(Int32, (Json) -> Unit)]]
+  priv ns_subscribers : Map[String, Array[(Int32, (Json) -> Unit)]]
   priv mut next_sub_id : Int32
   priv mut closed : Bool
 }
@@ -164,6 +168,8 @@ pub fn CapSession::new(
   let self : CapSession = {
     scope: session_scope,
     wake_fn: Ref(session_scope.wake),
+    wake_listeners: [],
+    next_wake_id: 1,
     bundle,
     mounts_by_ns: Map([]),
     mounts_by_slot: Map([]),
@@ -171,6 +177,7 @@ pub fn CapSession::new(
     channel_backlogs: Map([]),
     reload_stash: [],
     subscribers: Map([]),
+    ns_subscribers: Map([]),
     next_sub_id: 1,
     closed: false,
   }
@@ -185,16 +192,47 @@ pub fn CapSession::new(
 }
 
 ///|
-/// Replace the host-loop wake callback after session construction.
+/// Replace the primary host-loop wake callback after session construction.
 pub fn CapSession::set_wake(self : CapSession, wake : () -> Unit) -> Unit {
   self.wake_fn.val = wake
 }
 
 ///|
-/// Request the host loop to wake up for pending capability work.
+/// Register an additional wake listener alongside the primary `wake_fn`,
+/// returning an idempotent unsubscribe closure (safe for multi-window hosts).
+pub fn CapSession::add_wake_listener(
+  self : CapSession,
+  cb : () -> Unit,
+) -> () -> Unit {
+  if self.closed {
+    return fn() { () }
+  }
+  let id = self.next_wake_id
+  self.next_wake_id += 1
+  self.wake_listeners.push((id, cb))
+  let active = Ref(true)
+  fn() {
+    if !active.val {
+      return
+    }
+    active.val = false
+    for i = 0; i < self.wake_listeners.length(); i = i + 1 {
+      if self.wake_listeners[i].0 == id {
+        ignore(self.wake_listeners.remove(i))
+        break
+      }
+    }
+  }
+}
+
+///|
+/// Request the host loop and any registered wake listeners to wake up.
 pub fn CapSession::wake(self : CapSession) -> Unit {
   if !self.closed {
     (self.wake_fn.val)()
+    for entry in self.wake_listeners.copy() {
+      (entry.1)()
+    }
   }
 }
 
@@ -282,6 +320,23 @@ pub fn CapSession::mount_erased(
         }
         ignore(self.mounts_by_ns.remove(other.ns))
         ignore(self.mounts_by_slot.remove(sid))
+        let prefix = "\{other.ns}::"
+        let stale_keys : Array[String] = []
+        for k, _v in self.channel_backlogs {
+          if k.has_prefix(prefix) {
+            stale_keys.push(k)
+          }
+        }
+        for k in stale_keys {
+          ignore(self.channel_backlogs.remove(k))
+        }
+        let mut s_idx = self.reload_stash.length() - 1
+        while s_idx >= 0 {
+          if self.reload_stash[s_idx].ns == other.ns {
+            ignore(self.reload_stash.remove(s_idx))
+          }
+          s_idx -= 1
+        }
         for i = 0; i < self.mount_order.length(); i = i + 1 {
           if self.mount_order[i] == other.ns {
             ignore(self.mount_order.remove(i))
@@ -327,17 +382,30 @@ fn CapSession::route_event(
   cap : @CapMount.AnyMountedCap,
   ev : @CapMount.CapEvent,
 ) -> Unit {
-  match self.subscribers.get(ev.channel) {
+  let key = channel_backlog_key(cap.ns, ev.channel)
+  let mut delivered = false
+  match self.ns_subscribers.get(key) {
     Some(subs) if !subs.is_empty() => {
+      delivered = true
       for sub in subs.copy() {
         (sub.1)(ev.payload)
       }
-      return
     }
     _ => ()
   }
+  match self.subscribers.get(ev.channel) {
+    Some(subs) if !subs.is_empty() => {
+      delivered = true
+      for sub in subs.copy() {
+        (sub.1)(ev.payload)
+      }
+    }
+    _ => ()
+  }
+  if delivered {
+    return
+  }
   let spec = cap.event(ev.channel)
-  let key = channel_backlog_key(cap.ns, ev.channel)
   let buf = match self.channel_backlogs.get(key) {
     Some(arr) => arr
     None => {
@@ -422,11 +490,13 @@ pub fn CapSession::pump(self : CapSession) -> Array[NamespacedCapEvent] {
           })
         }
       }
-      emitted.push({
-        ns: stashed.ns,
-        channel: stashed.channel,
-        payload: stashed.payload,
-      })
+      if stashed.emit_to_pump {
+        emitted.push({
+          ns: stashed.ns,
+          channel: stashed.channel,
+          payload: stashed.payload,
+        })
+      }
     }
   }
   for ns in self.mount_order {
@@ -525,6 +595,66 @@ pub fn CapSession::subscribe(
 }
 
 ///|
+/// Subscribe to push events on `(ns, channel)` without cross-namespace interference,
+/// optionally draining buffered events for that namespace immediately.
+pub fn CapSession::subscribe_ns(
+  self : CapSession,
+  ns : String,
+  channel : String,
+  on_event : (Json) -> Unit,
+  replay_backlog~ : Bool = true,
+) -> () -> Unit {
+  if self.closed {
+    return fn() { () }
+  }
+  let key = channel_backlog_key(ns, channel)
+  let sub_id = self.next_sub_id
+  self.next_sub_id += 1
+  let list = match self.ns_subscribers.get(key) {
+    Some(arr) => arr
+    None => {
+      let arr : Array[(Int32, (Json) -> Unit)] = []
+      self.ns_subscribers.set(key, arr)
+      arr
+    }
+  }
+  list.push((sub_id, on_event))
+  if replay_backlog {
+    for payload in self.take_ns_channel(ns, channel) {
+      on_event(payload)
+    }
+  }
+  let active = Ref(true)
+  fn() {
+    if !active.val {
+      return
+    }
+    active.val = false
+    if self.ns_subscribers.get(key) is Some(arr) {
+      for i = 0; i < arr.length(); i = i + 1 {
+        if arr[i].0 == sub_id {
+          ignore(arr.remove(i))
+          break
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Whether any live MoonBit subscriber is listening specifically on `(ns, channel)`.
+pub fn CapSession::has_ns_subscribers(
+  self : CapSession,
+  ns : String,
+  channel : String,
+) -> Bool {
+  match self.ns_subscribers.get(channel_backlog_key(ns, channel)) {
+    Some(subs) => !subs.is_empty()
+    None => false
+  }
+}
+
+///|
 /// Drain undelivered queued payloads for `(ns, channel)` without affecting
 /// another mount declaring the same channel name.
 pub fn CapSession::take_ns_channel(
@@ -556,7 +686,13 @@ pub fn CapSession::stash_reload_event(
   deliver_to_subscribers~ : Bool = false,
 ) -> Unit {
   if !self.closed {
-    self.reload_stash.push({ ns, channel, payload, deliver_to_subscribers, })
+    self.reload_stash.push({
+      ns,
+      channel,
+      payload,
+      deliver_to_subscribers,
+      emit_to_pump: true,
+    })
   }
 }
 
@@ -589,6 +725,7 @@ pub fn CapSession::reload(self : CapSession) -> Unit {
               channel: ev.channel,
               payload,
               deliver_to_subscribers: true,
+              emit_to_pump: false,
             })
           }
         }
@@ -601,6 +738,7 @@ pub fn CapSession::reload(self : CapSession) -> Unit {
               channel: e.channel,
               payload: e.payload,
               deliver_to_subscribers: true,
+              emit_to_pump: true,
             })
           }
         }
@@ -633,6 +771,8 @@ pub fn CapSession::close(self : CapSession) -> Unit {
   self.channel_backlogs.clear()
   self.reload_stash.clear()
   self.subscribers.clear()
+  self.ns_subscribers.clear()
+  self.wake_listeners.clear()
 }
 
 ///|

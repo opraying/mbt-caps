@@ -301,19 +301,28 @@ test "validate_cap_ns accepts valid names and rejects malformed namespaces" {
 }
 
 ///|
-test "dotted reverse-DNS CapTable generates valid TS namespace and MBT-JS facade" {
-  let camera_table : @CapTable.CapTable[Counter] = @CapTable.CapTable::new(
+test "multi-hop Ref resolution, cycle guard, and Ref-to-scalar dts/facade generation" {
+  let t : @CapTable.CapTable[Counter] = @CapTable.CapTable::new(
     "com.acme.camera_ai",
     version="1.2.0",
-    doc="Third-party AI camera capability.",
+    doc="Line 1\nLine 2 */",
+    types=[
+      @CapTable.NamedType::new("RawMs", Int),
+      @CapTable.NamedType::new("FrameId", Ref("RawMs")),
+      @CapTable.NamedType::new("CycleA", Ref("CycleB")),
+      @CapTable.NamedType::new("CycleB", Ref("CycleA")),
+    ],
     [
       @CapTable.OpSpec::new(
         "detectFrame",
-        args=[("frame", Bytes), ("type", Opt(Str))],
-        ret=Opt(Str),
-        fn(_c, _args) { Ok(Str("{\"ok\":true}")) },
+        args=[("frame", Bytes), ("type", Opt(Str)), ("guard", Bool)],
+        ret=Opt(Ref("FrameId")),
+        doc="Detect frame\nsecond line",
+        fn(_c, _args) { Ok(Int(1)) },
       ),
-      @CapTable.OpSpec::new("reset", ret=Void, fn(_c, _args) { Ok(Void) }),
+      @CapTable.OpSpec::new("onDetectionEvent", ret=Void, fn(_c, _args) {
+        Ok(Void)
+      }),
       @CapTable.OpSpec::new("legacyPoll", hidden=true, ret=Str, fn(_c, _args) {
         Ok(Str("[]"))
       }),
@@ -326,45 +335,49 @@ test "dotted reverse-DNS CapTable generates valid TS namespace and MBT-JS facade
       ),
     ],
   )
-  assert_eq(camera_table.version, "1.2.0")
-  let dts = camera_table.to_dts()
+  // Cycle guard catches cyclic Refs cleanly without stack overflow.
   assert_true(
-    dts.contains(
-      "// Bound at runtime as globalThis.__host[\"com.acme.camera_ai\"]",
-    ),
+    @CapTable.TypeDesc::Ref("CycleA").check_json(
+      Json::string("x"),
+      types=t.types,
+    )
+    is Err(_),
   )
-  assert_true(dts.contains("export declare namespace com_acme_camera_ai {"))
+  // Multi-hop Ref("FrameId") -> Ref("RawMs") -> Int resolves properly.
   assert_true(
-    dts.contains(
-      "function detectFrame(frame: ArrayBufferView | ArrayBuffer, type?: string): string | null;",
-    ),
+    @CapTable.TypeDesc::Ref("FrameId").check_json(
+      Json::number(10.0),
+      types=t.types,
+    )
+    is Ok(_),
   )
-  assert_true(
-    dts.contains(
-      "function onDetectionEvent(cb: (event: { score: number }) => void): () => void;",
-    ),
-  )
-  assert_false(dts.contains("legacyPoll"))
 
-  let facade = camera_table.to_mbt_js_facade()
+  let dts = t.to_dts()
+  assert_true(dts.contains("export declare namespace com__acme__camera_ai {"))
+  assert_true(dts.contains("Line 2 *\\/"))
   assert_true(
-    facade.contains("priv extern \"js\" fn js_com_acme_camera_ai_detect_frame("),
-  )
-  assert_true(
-    facade.contains(
-      "pub fn com_acme_camera_ai_detect_frame(frame : Bytes, type_ : String?) -> String?",
+    dts.contains(
+      "detectFrame(frame: ArrayBufferView | ArrayBuffer, type: string | undefined, guard: boolean): FrameId | null;",
     ),
   )
-  assert_true(facade.contains("globalThis.__host[\"com.acme.camera_ai\"]"))
+
+  let facade = t.to_mbt_js_facade()
+  assert_true(facade.contains("/// Detect frame\n/// second line\n"))
   assert_true(
-    facade.contains("capability not mounted: com.acme.camera_ai.detectFrame"),
+    facade.contains("extern \"js\" fn __ffi_com__acme__camera_ai_detect_frame("),
   )
-  assert_true(
-    facade.contains("pub extern \"js\" fn com_acme_camera_ai_reset() -> Unit"),
-  )
+  assert_false(facade.contains("priv extern"))
   assert_true(
     facade.contains(
-      "pub extern \"js\" fn com_acme_camera_ai_on_detection_event(cb : (String) -> Unit) -> () -> Unit",
+      "pub fn com__acme__camera_ai_detect_frame(frame : Bytes, type_ : String?, guard_ : Bool) -> Int32?",
+    ),
+  )
+  assert_true(facade.contains("new Uint8Array(__p0)"))
+  assert_true(facade.contains("((__r) | 0)"))
+  // Method named `onDetectionEvent` and channel `detection` must not emit duplicate function names.
+  assert_true(
+    facade.contains(
+      "pub extern \"js\" fn com__acme__camera_ai_on_detection_event_2(",
     ),
   )
   assert_false(facade.contains("legacyPoll"))

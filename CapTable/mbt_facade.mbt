@@ -35,11 +35,28 @@ fn mbt_snake_case(s : String) -> String {
 }
 
 ///|
+fn mbt_ns_prefix(ns : String) -> String {
+  if !ns.contains(".") {
+    return mbt_snake_case(ns)
+  }
+  let segs : Array[String] = []
+  for seg in ns.split(".") {
+    let s = mbt_snake_case(seg.to_owned())
+    if !s.is_empty() {
+      segs.push(s)
+    }
+  }
+  segs.join("__")
+}
+
+///|
 let mbt_reserved_idents : Array[String] = [
-  "as", "async", "break", "catch", "const", "continue", "derive", "else", "enum",
-  "extern", "fn", "for", "if", "impl", "import", "in", "is", "let", "loop", "match",
-  "mut", "priv", "pub", "raise", "ref", "return", "self", "Self", "struct", "test",
-  "throw", "trait", "try", "type", "while",
+  "as", "async", "break", "catch", "const", "continue", "defer", "derive", "else",
+  "enum", "errdefer", "extern", "fn", "fnalias", "for", "guard", "if", "impl", "import",
+  "in", "init", "is", "let", "loop", "main", "match", "mut", "open", "priv", "pub",
+  "raise", "readonly", "ref", "return", "self", "Self", "struct", "suberror", "test",
+  "throw", "trait", "traitalias", "try", "type", "typealias", "using", "where", "while",
+  "with",
 ]
 
 ///|
@@ -59,24 +76,70 @@ fn mbt_safe_ident(raw : String) -> String {
 }
 
 ///|
-fn mbt_scalar_type(ty : TypeDesc) -> String {
+fn unique_ident(candidate : String, used : Map[String, Bool]) -> String {
+  if !used.contains(candidate) {
+    used[candidate] = true
+    return candidate
+  }
+  let mut n = 2
+  while true {
+    let cand = "\{candidate}_\{n}"
+    if !used.contains(cand) {
+      used[cand] = true
+      return cand
+    }
+    n += 1
+  }
+  candidate
+}
+
+///|
+fn write_mbt_doc(sb : StringBuilder, doc : String) -> Unit {
+  if doc.is_empty() {
+    return
+  }
+  let cleaned = doc.replace_all(old="\r\n", new="\n")
+  for line in cleaned.split("\n") {
+    sb.write_string("/// \{line}\n")
+  }
+}
+
+///|
+fn resolve_facade_type(ty : TypeDesc, types : ArrayView[NamedType]) -> TypeDesc {
+  match resolve(ty, types) {
+    Ok(resolved) => resolved
+    Err(_) => Str
+  }
+}
+
+///|
+/// Flatten one `Opt` layer after resolving `Ref`s; nested `Opt(Opt(_))` collapses
+/// to optional `String` (JSON text) so `T?` never appears in `extern "js" fn`.
+fn unwrap_opt_type(
+  ty : TypeDesc,
+  types : ArrayView[NamedType],
+) -> (Bool, TypeDesc) {
+  match resolve_facade_type(ty, types) {
+    Opt(inner) =>
+      match resolve_facade_type(inner, types) {
+        Opt(_) => (true, Str)
+        other => (true, other)
+      }
+    other => (false, other)
+  }
+}
+
+///|
+fn mbt_nonopt_type(ty : TypeDesc) -> String {
   match ty {
     Void => "Unit"
     Bool => "Bool"
     Int => "Int32"
     Num => "Double"
     Bytes => "Bytes"
-    Opt(inner) => mbt_scalar_type(inner) + "?"
+    Opt(_) => "String"
     Str | Enum(_) | Record(_) | List(_) | Tagged(_, _) | Ref(_) | Json =>
       "String"
-  }
-}
-
-///|
-fn mbt_inner_type(ty : TypeDesc) -> String {
-  match ty {
-    Opt(inner) => mbt_scalar_type(inner)
-    _ => mbt_scalar_type(ty)
   }
 }
 
@@ -88,18 +151,36 @@ fn mbt_default_expr(ty : TypeDesc) -> String {
     Int => "0"
     Num => "0.0"
     Bytes => "b\"\""
-    Opt(_) => "None"
-    Str | Enum(_) | Record(_) | List(_) | Tagged(_, _) | Ref(_) | Json => "\"\""
+    _ => "\"\""
   }
 }
 
 ///|
-fn has_opt_type(args : Array[(String, TypeDesc)], ret : TypeDesc) -> Bool {
-  if ret is Opt(_) {
+fn js_copy_bytes_expr(expr : String) -> String {
+  "(\{expr} instanceof Uint8Array ? new Uint8Array(\{expr}) : ArrayBuffer.isView(\{expr}) ? new Uint8Array(\{expr}.buffer.slice(\{expr}.byteOffset, \{expr}.byteOffset + \{expr}.byteLength)) : \{expr} instanceof ArrayBuffer ? new Uint8Array(\{expr}.slice(0)) : new Uint8Array(0))"
+}
+
+///|
+fn js_normalize_ret(expr : String, ty : TypeDesc) -> String {
+  match ty {
+    Bytes => js_copy_bytes_expr(expr)
+    Int => "((\{expr}) | 0)"
+    Bool => "Boolean(\{expr})"
+    _ => expr
+  }
+}
+
+///|
+fn has_any_opt(
+  args : Array[(String, TypeDesc)],
+  ret : TypeDesc,
+  types : ArrayView[NamedType],
+) -> Bool {
+  if unwrap_opt_type(ret, types).0 {
     return true
   }
   for a in args {
-    if a.1 is Opt(_) {
+    if unwrap_opt_type(a.1, types).0 {
       return true
     }
   }
@@ -112,48 +193,48 @@ fn has_opt_type(args : Array[(String, TypeDesc)], ret : TypeDesc) -> Bool {
 pub fn render_mbt_js_facade(
   ns : String,
   doc : String,
+  types : Array[NamedType],
   ops : Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)],
   events : Array[EventSpec],
 ) -> String {
-  let prefix = mbt_snake_case(ts_namespace_ident(ns))
+  let prefix = mbt_ns_prefix(ns)
   let ns_json = Json::string(ns).stringify()
+  let used_fns : Map[String, Bool] = Map([])
   let sb = StringBuilder()
   sb.write_string(
     "// Generated from the `\{ns}` CapTable (opraying/caps). Do not edit.\n",
   )
-  if !doc.is_empty() {
-    sb.write_string("///| \{doc}\n")
-  }
+  write_mbt_doc(sb, doc)
   for op in ops {
     let (op_name, args, ret, op_doc, hidden) = op
     if hidden {
       continue
     }
-    let fn_name = "\{prefix}_\{mbt_snake_case(op_name)}"
+    let fn_name = unique_ident("\{prefix}_\{mbt_snake_case(op_name)}", used_fns)
     let op_json = Json::string(op_name).stringify()
     let err_lit = Json::string("capability not mounted: \{ns}.\{op_name}").stringify()
+    let (ret_is_opt, ret_inner) = unwrap_opt_type(ret, types)
+    let needs_wrapper = has_any_opt(args, ret, types)
     sb.write_string("\n///|\n")
-    if !op_doc.is_empty() {
-      sb.write_string("/// \{op_doc}\n")
-    }
-    if !has_opt_type(args, ret) {
+    write_mbt_doc(sb, op_doc)
+    let used_params : Map[String, Bool] = Map([])
+    if !needs_wrapper {
       let sig_params : Array[String] = []
       let js_params : Array[String] = []
       let call_args : Array[String] = []
       for i, a in args {
-        let pname = mbt_safe_ident(a.0)
-        sig_params.push("\{pname} : \{mbt_scalar_type(a.1)}")
-        let jp = "p\{i}"
+        let (_, arg_ty) = unwrap_opt_type(a.1, types)
+        let pname = unique_ident(mbt_safe_ident(a.0), used_params)
+        sig_params.push("\{pname} : \{mbt_nonopt_type(arg_ty)}")
+        let jp = "__p\{i}"
         js_params.push(jp)
-        if a.1 is Bytes {
-          call_args.push(
-            "\{jp} instanceof Uint8Array ? \{jp} : new Uint8Array(\{jp} || 0)",
-          )
+        if arg_ty is Bytes {
+          call_args.push("new Uint8Array(\{jp})")
         } else {
           call_args.push(jp)
         }
       }
-      let ret_ty = mbt_scalar_type(ret)
+      let ret_ty = mbt_nonopt_type(ret_inner)
       sb.write_string(
         "pub extern \"js\" fn \{fn_name}(\{sig_params.join(", ")}) -> \{ret_ty} =\n",
       )
@@ -167,77 +248,68 @@ pub fn render_mbt_js_facade(
       sb.write_string("  #|     throw new Error(\{err_lit});\n")
       sb.write_string("  #|   }\n")
       let call_expr = "h[\{op_json}](\{call_args.join(", ")})"
-      if ret is Void {
+      if ret_inner is Void {
         sb.write_string("  #|   \{call_expr};\n")
-      } else if ret is Bytes {
-        sb.write_string("  #|   const r = \{call_expr};\n")
+      } else if ret_inner is Bytes || ret_inner is Int || ret_inner is Bool {
+        sb.write_string("  #|   const __r = \{call_expr};\n")
         sb.write_string(
-          "  #|   return r instanceof Uint8Array ? r : new Uint8Array(r || 0);\n",
+          "  #|   return \{js_normalize_ret("__r", ret_inner)};\n",
         )
       } else {
         sb.write_string("  #|   return \{call_expr};\n")
       }
       sb.write_string("  #| }\n")
     } else {
-      let ffi_name = "js_\{fn_name}"
+      let ffi_name = unique_ident("__ffi_\{fn_name}", used_fns)
       let ffi_params : Array[String] = []
       let js_params : Array[String] = []
       let call_args : Array[String] = []
       let pub_params : Array[String] = []
       let wrapper_args : Array[String] = []
       for i, a in args {
-        let pname = mbt_safe_ident(a.0)
-        match a.1 {
-          Opt(inner) => {
-            let inner_ty = mbt_scalar_type(inner)
-            let def_expr = mbt_default_expr(inner)
-            pub_params.push("\{pname} : \{inner_ty}?")
-            ffi_params.push("has_\{pname} : Bool")
-            ffi_params.push("\{pname} : \{inner_ty}")
-            let jp_ok = "p\{i}_ok"
-            let jp_v = "p\{i}_v"
-            js_params.push(jp_ok)
-            js_params.push(jp_v)
-            if inner is Bytes {
-              call_args.push(
-                "\{jp_ok} ? (\{jp_v} instanceof Uint8Array ? \{jp_v} : new Uint8Array(\{jp_v} || 0)) : undefined",
-              )
-            } else {
-              call_args.push("\{jp_ok} ? \{jp_v} : undefined")
-            }
-            wrapper_args.push("\{pname} is Some(_)")
-            wrapper_args.push("\{pname}.unwrap_or(\{def_expr})")
+        let (is_opt, inner_ty) = unwrap_opt_type(a.1, types)
+        let pname = unique_ident(mbt_safe_ident(a.0), used_params)
+        let mty = mbt_nonopt_type(inner_ty)
+        if is_opt {
+          let def_expr = mbt_default_expr(inner_ty)
+          pub_params.push("\{pname} : \{mty}?")
+          ffi_params.push("__has_p\{i} : Bool")
+          ffi_params.push("__val_p\{i} : \{mty}")
+          let jp_ok = "__p\{i}_ok"
+          let jp_v = "__p\{i}_v"
+          js_params.push(jp_ok)
+          js_params.push(jp_v)
+          if inner_ty is Bytes {
+            call_args.push("\{jp_ok} ? new Uint8Array(\{jp_v}) : undefined")
+          } else {
+            call_args.push("\{jp_ok} ? \{jp_v} : undefined")
           }
-          ty => {
-            let mty = mbt_scalar_type(ty)
-            pub_params.push("\{pname} : \{mty}")
-            ffi_params.push("\{pname} : \{mty}")
-            let jp = "p\{i}"
-            js_params.push(jp)
-            if ty is Bytes {
-              call_args.push(
-                "\{jp} instanceof Uint8Array ? \{jp} : new Uint8Array(\{jp} || 0)",
-              )
-            } else {
-              call_args.push(jp)
-            }
-            wrapper_args.push(pname)
+          wrapper_args.push("\{pname} is Some(_)")
+          wrapper_args.push("\{pname}.unwrap_or(\{def_expr})")
+        } else {
+          pub_params.push("\{pname} : \{mty}")
+          ffi_params.push("__val_p\{i} : \{mty}")
+          let jp = "__p\{i}"
+          js_params.push(jp)
+          if inner_ty is Bytes {
+            call_args.push("new Uint8Array(\{jp})")
+          } else {
+            call_args.push(jp)
           }
+          wrapper_args.push(pname)
         }
       }
-      let pub_ret = mbt_scalar_type(ret)
-      if ret is Opt(inner) {
-        let inner_ty = mbt_inner_type(ret)
-        ffi_params.push("mk_some : (\{inner_ty}) -> \{pub_ret}")
-        ffi_params.push("mk_none : () -> \{pub_ret}")
-        js_params.push("mk_some")
-        js_params.push("mk_none")
-        wrapper_args.push("fn(v) { Some(v) }")
-        wrapper_args.push("fn() { None }")
-        ignore(inner)
+      let ret_inner_mbt = mbt_nonopt_type(ret_inner)
+      let pub_ret = if ret_is_opt { "\{ret_inner_mbt}?" } else { ret_inner_mbt }
+      let ffi_ret = if ret_is_opt { "Unit" } else { ret_inner_mbt }
+      if ret_is_opt {
+        ffi_params.push("__on_some : (\{ret_inner_mbt}) -> Unit")
+        ffi_params.push("__on_none : () -> Unit")
+        js_params.push("__on_some")
+        js_params.push("__on_none")
       }
       sb.write_string(
-        "priv extern \"js\" fn \{ffi_name}(\{ffi_params.join(", ")}) -> \{pub_ret} =\n",
+        "extern \"js\" fn \{ffi_name}(\{ffi_params.join(", ")}) -> \{ffi_ret} =\n",
       )
       sb.write_string("  #| (\{js_params.join(", ")}) => {\n")
       sb.write_string(
@@ -249,23 +321,20 @@ pub fn render_mbt_js_facade(
       sb.write_string("  #|     throw new Error(\{err_lit});\n")
       sb.write_string("  #|   }\n")
       let call_expr = "h[\{op_json}](\{call_args.join(", ")})"
-      if ret is Opt(inner) {
-        sb.write_string("  #|   const r = \{call_expr};\n")
-        if inner is Bytes {
-          sb.write_string(
-            "  #|   return (r === null || r === undefined) ? mk_none() : mk_some(r instanceof Uint8Array ? r : new Uint8Array(r || 0));\n",
-          )
-        } else {
-          sb.write_string(
-            "  #|   return (r === null || r === undefined) ? mk_none() : mk_some(r);\n",
-          )
-        }
-      } else if ret is Void {
-        sb.write_string("  #|   \{call_expr};\n")
-      } else if ret is Bytes {
-        sb.write_string("  #|   const r = \{call_expr};\n")
+      if ret_is_opt {
+        sb.write_string("  #|   const __r = \{call_expr};\n")
         sb.write_string(
-          "  #|   return r instanceof Uint8Array ? r : new Uint8Array(r || 0);\n",
+          "  #|   if (__r === null || __r === undefined) { __on_none(); return; }\n",
+        )
+        sb.write_string(
+          "  #|   __on_some(\{js_normalize_ret("__r", ret_inner)});\n",
+        )
+      } else if ret_inner is Void {
+        sb.write_string("  #|   \{call_expr};\n")
+      } else if ret_inner is Bytes || ret_inner is Int || ret_inner is Bool {
+        sb.write_string("  #|   const __r = \{call_expr};\n")
+        sb.write_string(
+          "  #|   return \{js_normalize_ret("__r", ret_inner)};\n",
         )
       } else {
         sb.write_string("  #|   return \{call_expr};\n")
@@ -275,22 +344,34 @@ pub fn render_mbt_js_facade(
       sb.write_string(
         "pub fn \{fn_name}(\{pub_params.join(", ")}) -> \{pub_ret} {\n",
       )
-      sb.write_string("  \{ffi_name}(\{wrapper_args.join(", ")})\n")
+      if ret_is_opt {
+        sb.write_string("  let __res : Ref[\{pub_ret}] = { val: None, }\n")
+        let all_args = wrapper_args.copy()
+        all_args.push("fn(v) { __res.val = Some(v) }")
+        all_args.push("fn() { __res.val = None }")
+        sb.write_string("  \{ffi_name}(\{all_args.join(", ")})\n")
+        sb.write_string("  __res.val\n")
+      } else {
+        sb.write_string("  \{ffi_name}(\{wrapper_args.join(", ")})\n")
+      }
       sb.write_string("}\n")
     }
   }
   for ev in events {
     let helper = ev.helper_name()
-    let fn_name = "\{prefix}_on_\{mbt_snake_case(ev.channel)}_event"
+    let fn_name = unique_ident(
+      "\{prefix}_on_\{mbt_snake_case(ev.channel)}_event",
+      used_fns,
+    )
     let helper_json = Json::string(helper).stringify()
     let err_lit = Json::string("capability not mounted: \{ns}.\{helper}").stringify()
     sb.write_string("\n///|\n")
     let ev_doc = if ev.doc == "" {
       "Subscribe to `\{ev.channel}` JSON event payloads; returns the unsubscribe function."
     } else {
-      ev.doc + " Receives JSON-encoded event payload strings."
+      ev.doc + "\nReceives JSON-encoded event payload strings."
     }
-    sb.write_string("/// \{ev_doc}\n")
+    write_mbt_doc(sb, ev_doc)
     sb.write_string(
       "pub extern \"js\" fn \{fn_name}(cb : (String) -> Unit) -> () -> Unit =\n",
     )
@@ -303,9 +384,10 @@ pub fn render_mbt_js_facade(
     )
     sb.write_string("  #|     throw new Error(\{err_lit});\n")
     sb.write_string("  #|   }\n")
-    sb.write_string(
-      "  #|   return h[\{helper_json}]((ev) => cb(typeof ev === \"string\" ? ev : JSON.stringify(ev)));\n",
-    )
+    sb.write_string("  #|   return h[\{helper_json}]((ev) => {\n")
+    sb.write_string("  #|     const __s = JSON.stringify(ev);\n")
+    sb.write_string("  #|     cb(__s === undefined ? \"null\" : __s);\n")
+    sb.write_string("  #|   });\n")
     sb.write_string("  #| }\n")
   }
   sb.to_string()
@@ -317,5 +399,5 @@ pub fn[H] CapTable::to_mbt_js_facade(self : CapTable[H]) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
-  render_mbt_js_facade(self.ns, self.doc, op_meta, self.events)
+  render_mbt_js_facade(self.ns, self.doc, self.types, op_meta, self.events)
 }

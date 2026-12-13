@@ -14,7 +14,7 @@ pub fn arg_json(ArrayView[@HostValue.HostArg], Int32) -> @json.Json
 
 pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
 
-pub fn render_mbt_js_facade(String, String, Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec]) -> String
+pub fn render_mbt_js_facade(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec]) -> String
 
 pub fn render_namespace_dts(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec]) -> String
 

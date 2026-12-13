@@ -322,7 +322,7 @@ test "CapSession::try_mount validates namespaces, enforces fail-fast duplicates,
   let dts = session.to_host_caps_dts()
   assert_true(dts.contains("export declare namespace tray {"))
   assert_true(
-    dts.contains("\"com.acme.probe\"?: typeof com_acme_probe | undefined;"),
+    dts.contains("\"com.acme.probe\"?: typeof com__acme__probe | undefined;"),
   )
   let facades = session.to_mbt_js_facades()
   assert_true(
@@ -330,8 +330,74 @@ test "CapSession::try_mount validates namespaces, enforces fail-fast duplicates,
     .iter()
     .any(fn(pair) {
       pair.0 == "com.acme.probe" &&
-      pair.1.contains("com_acme_probe_version() -> String")
+      pair.1.contains("com__acme__probe_version() -> String")
     }),
   )
+
+  // Multi-listener wake does not clobber primary wake, and unsubscribe stops listener.
+  let w1 = Ref(0)
+  let w2 = Ref(0)
+  let unsub_w1 = session.add_wake_listener(fn() { w1.val += 1 })
+  let _unsub_w2 = session.add_wake_listener(fn() { w2.val += 1 })
+  session.wake()
+  assert_eq((w1.val, w2.val), (1, 1))
+  unsub_w1()
+  session.wake()
+  assert_eq((w1.val, w2.val), (1, 2))
+
+  // subscribe_ns isolates same-named channels across different namespaces.
+  let slot_ns1 : @CapMount.CapSlot[Array[@CapMount.CapEvent]] = @CapMount.CapSlot::new(
+    "com.acme.one",
+  )
+  let slot_ns2 : @CapMount.CapSlot[Array[@CapMount.CapEvent]] = @CapMount.CapSlot::new(
+    "com.acme.two",
+  )
+  let mk_evt_mount = fn(ns : String) {
+    @CapMount.CapMount::new(
+      @CapTable.CapTable::new(ns, [], events=[
+        @CapTable.EventSpec::new("status", Str),
+      ]),
+      make_host=fn() { [] },
+      take_events=fn(q) {
+        let out = q.copy()
+        q.clear()
+        out
+      },
+      has_pending=fn(q) { !q.is_empty() },
+    )
+  }
+  assert_true(
+    session.try_mount(slot_ns1, mk_evt_mount("com.acme.one")) is Ok(_),
+  )
+  assert_true(
+    session.try_mount(slot_ns2, mk_evt_mount("com.acme.two")) is Ok(_),
+  )
+  let s1_seen : Array[Json] = []
+  let unsub_ns1 = session.subscribe_ns("com.acme.one", "status", fn(p) {
+    s1_seen.push(p)
+  })
+  session
+  .host(slot_ns1)
+  .unwrap()
+  .push({ channel: "status", payload: Json::string("one-ok"), })
+  session
+  .host(slot_ns2)
+  .unwrap()
+  .push({ channel: "status", payload: Json::string("two-ok"), })
+  ignore(session.pump())
+  assert_eq(s1_seen, [Json::string("one-ok")])
+  assert_eq(session.take_ns_channel("com.acme.two", "status"), [
+    Json::string("two-ok"),
+  ])
+  unsub_ns1()
+
+  // Replacing slot_ns2 with a renamed namespace purges stale channel_backlogs.
+  session
+  .host(slot_ns2)
+  .unwrap()
+  .push({ channel: "status", payload: Json::string("stale"), })
+  ignore(session.pump())
+  session.mount(slot_ns2, mk_evt_mount("com.acme.two_renamed"))
+  assert_eq(session.take_ns_channel("com.acme.two", "status"), [])
   session.close()
 }

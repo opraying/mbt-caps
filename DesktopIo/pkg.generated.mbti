@@ -125,6 +125,7 @@ pub struct DndSession {
   // private fields
 }
 pub fn DndSession::attach(Self) -> Unit
+pub fn DndSession::clear_for_reload(Self) -> Unit
 pub fn DndSession::clear_queue(Self) -> Unit
 pub fn DndSession::detach(Self) -> Unit
 pub fn DndSession::drain_events(Self) -> Array[FileDropEvent]

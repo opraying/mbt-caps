@@ -122,18 +122,18 @@ test "AnyMountedCap::to_dts, to_mbt_js_facade, and render_host_caps_dts support 
   let erased = @CapMount.CapMount::new(table, make_host=fn() { () }).erase()
   assert_eq(erased.version, "0.9.0")
   assert_true(
-    erased.to_dts().contains("export declare namespace com_acme_vision {"),
+    erased.to_dts().contains("export declare namespace com__acme__vision {"),
   )
   assert_true(
     erased
     .to_mbt_js_facade()
-    .contains("pub extern \"js\" fn com_acme_vision_ping() -> Bool"),
+    .contains("pub extern \"js\" fn com__acme__vision_ping() -> Bool"),
   )
   let bundle_dts = @CapMount.render_host_caps_dts([erased])
   assert_true(bundle_dts.contains("export interface HostCaps {"))
   assert_true(
     bundle_dts.contains(
-      "\"com.acme.vision\"?: typeof com_acme_vision | undefined;",
+      "\"com.acme.vision\"?: typeof com__acme__vision | undefined;",
     ),
   )
 }
