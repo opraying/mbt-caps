@@ -112,14 +112,14 @@ pub fn DndSession::new(host : DndHost) -> DndSession {
 pub fn DndSession::attach(self : DndSession) -> Unit {
   if self.listener is None {
     let pending = self.pending
-    self.listener = Some(self.host.on_drop(fn(ev) { pending.push(ev) }))
+    self.listener = Some(self.host.on_event(fn(ev) { pending.push(ev) }))
   }
 }
 
 ///|
 pub fn DndSession::detach(self : DndSession) -> Unit {
   if self.listener is Some(id) {
-    ignore(self.host.off_drop(id))
+    ignore(self.host.off_event(id))
     self.listener = None
   }
 }
@@ -139,6 +139,12 @@ pub fn DndSession::drain_events(self : DndSession) -> Array[FileDropEvent] {
 ///|
 pub fn DndSession::pending_len(self : DndSession) -> Int32 {
   self.pending.length()
+}
+
+///|
+/// Clear only this session's buffered events without detaching its listener.
+pub fn DndSession::clear_queue(self : DndSession) -> Unit {
+  self.pending.clear()
 }
 
 ///|

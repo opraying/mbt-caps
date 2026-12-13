@@ -30,6 +30,7 @@ pub fn CapSession::bundle(Self) -> @CapBundle.NativeCapBundle
 pub fn CapSession::close(Self) -> Unit
 pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::has_pending(Self) -> Bool
+pub fn CapSession::has_subscribers(Self, String) -> Bool
 pub fn[H] CapSession::host(Self, @CapMount.CapSlot[H]) -> H?
 pub fn CapSession::is_closed(Self) -> Bool
 pub fn CapSession::memory(app_id? : String, platform? : String) -> Self
@@ -43,9 +44,11 @@ pub fn CapSession::pump(Self) -> Array[NamespacedCapEvent]
 pub fn CapSession::reload(Self) -> Unit
 pub fn CapSession::scope(Self) -> SessionScope
 pub fn CapSession::set_wake(Self, () -> Unit) -> Unit
+pub fn CapSession::stash_reload_event(Self, String, String, @json.Json, deliver_to_subscribers? : Bool) -> Unit
 pub fn CapSession::step_frame(Self) -> Bool
 pub fn CapSession::subscribe(Self, String, (@json.Json) -> Unit, replay_backlog? : Bool) -> () -> Unit
 pub fn CapSession::take_channel(Self, String) -> Array[@json.Json]
+pub fn CapSession::take_ns_channel(Self, String, String) -> Array[@json.Json]
 pub fn CapSession::wake(Self) -> Unit
 
 #derive(Eq, @debug.Debug)

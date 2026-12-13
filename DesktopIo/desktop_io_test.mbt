@@ -331,4 +331,48 @@ test "NotificationSession and DndSession isolate close_all and reload per sessio
   assert_eq(d2.drain_events().length(), 1)
   d2.reset_for_reload()
   assert_eq(dnd_host.listener_count(), 0)
+
+  // NotificationHost(prefix~) isolates close_all(), and DndSession forwards Enter/Over/Leave too.
+  let ndrv2 = @desktop_io.MemoryNotificationDriver::new()
+  let nh1 = @desktop_io.NotificationHost::new_dyn(ndrv2, prefix="sa:")
+  let nh2 = @desktop_io.NotificationHost::new_dyn(ndrv2, prefix="sb:")
+  nh1.show({
+    id: "item",
+    title: "A",
+    body: "",
+    subtitle: None,
+    silent: true,
+    actions: [],
+  })
+  nh2.show({
+    id: "item",
+    title: "B",
+    body: "",
+    subtitle: None,
+    silent: true,
+    actions: [],
+  })
+  assert_eq(ndrv2.active_specs().length(), 2)
+  nh1.close_all()
+  assert_eq(ndrv2.active_specs().length(), 1)
+  assert_eq(ndrv2.active_specs()[0].title, "B")
+  nh2.close_all()
+  assert_eq(ndrv2.active_specs().length(), 0)
+
+  let dnd2 = @desktop_io.DndHost::new()
+  let ds1 = @desktop_io.DndSession::new(dnd2)
+  let ds2 = @desktop_io.DndSession::new(dnd2)
+  dnd2.push_event({
+    kind: @desktop_io.FileDropEventKind::Enter,
+    x: 1.0,
+    y: 2.0,
+    paths: ["/tmp/x"],
+    mime_types: [],
+  })
+  ds1.clear_queue()
+  assert_eq(ds1.pending_len(), 0)
+  assert_true(ds1.is_attached())
+  assert_eq(ds2.drain_events().length(), 1)
+  ds1.reset_for_reload()
+  ds2.reset_for_reload()
 }

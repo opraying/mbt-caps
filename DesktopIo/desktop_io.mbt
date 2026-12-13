@@ -448,6 +448,7 @@ pub impl NotificationDriver for MemoryNotificationDriver with fn close_all(self)
 /// Host controller tracking active notifications, event queue, and HMR cleanup.
 pub struct NotificationHost {
   priv driver : &NotificationDriver
+  priv prefix : String
   priv active_map : Map[String, NotificationSpec]
   priv events : Array[NotificationEvent]
 }
@@ -455,15 +456,17 @@ pub struct NotificationHost {
 ///|
 pub fn[D : NotificationDriver] NotificationHost::new(
   driver : D,
+  prefix~ : String = "",
 ) -> NotificationHost {
-  { driver, active_map: Map([]), events: [], }
+  { driver, prefix, active_map: Map([]), events: [], }
 }
 
 ///|
 pub fn NotificationHost::new_dyn(
   driver : &NotificationDriver,
+  prefix~ : String = "",
 ) -> NotificationHost {
-  { driver, active_map: Map([]), events: [], }
+  { driver, prefix, active_map: Map([]), events: [], }
 }
 
 ///|
@@ -472,19 +475,25 @@ pub fn NotificationHost::show(
   spec : NotificationSpec,
 ) -> Unit raise DesktopIoError {
   validate_notification_spec(spec)
-  self.driver.show(spec)
+  self.driver.show({ ..spec, id: self.prefix + spec.id, })
   self.active_map.set(spec.id, spec)
 }
 
 ///|
 pub fn NotificationHost::close(self : NotificationHost, id : String) -> Unit {
-  self.driver.close(id)
+  self.driver.close(self.prefix + id)
   self.active_map.remove(id)
 }
 
 ///|
 pub fn NotificationHost::close_all(self : NotificationHost) -> Unit {
-  self.driver.close_all()
+  if self.prefix.is_empty() {
+    self.driver.close_all()
+  } else {
+    for id in self.active_map.keys().collect() {
+      self.driver.close(self.prefix + id)
+    }
+  }
   self.active_map.clear()
   self.events.clear()
 }
@@ -496,8 +505,13 @@ pub fn NotificationHost::push_event(
 ) -> Unit {
   match ev {
     NotificationEvent::Closed(id~, ..) => {
-      self.driver.close(id)
-      self.active_map.remove(id)
+      let local_id = if !self.prefix.is_empty() && id.has_prefix(self.prefix) {
+        id.unsafe_substring(start=self.prefix.length(), end=id.length())
+      } else {
+        id
+      }
+      self.driver.close(self.prefix + local_id)
+      self.active_map.remove(local_id)
     }
     _ => ()
   }
@@ -560,13 +574,31 @@ priv struct DropListener {
 /// Manages OS file-drop callbacks and queued events across HMR reloads.
 pub struct DndHost {
   priv listeners : Array[DropListener]
+  priv event_listeners : Array[DropListener]
   priv queue : Array[FileDropEvent]
   priv mut next_listener_id : Int32
 }
 
 ///|
+fn remove_drop_listener(arr : Array[DropListener], listener_id : Int32) -> Bool {
+  let mut idx = -1
+  for i in 0..<arr.length() {
+    if arr[i].id == listener_id {
+      idx = i
+      break
+    }
+  }
+  if idx >= 0 {
+    ignore(arr.remove(idx))
+    true
+  } else {
+    false
+  }
+}
+
+///|
 pub fn DndHost::new() -> DndHost {
-  { listeners: [], queue: [], next_listener_id: 1, }
+  { listeners: [], event_listeners: [], queue: [], next_listener_id: 1, }
 }
 
 ///|
@@ -579,26 +611,31 @@ pub fn DndHost::on_drop(self : DndHost, cb : (FileDropEvent) -> Unit) -> Int32 {
 
 ///|
 pub fn DndHost::off_drop(self : DndHost, listener_id : Int32) -> Bool {
-  let mut idx = -1
-  for i in 0..<self.listeners.length() {
-    if self.listeners[i].id == listener_id {
-      idx = i
-      break
-    }
-  }
-  if idx >= 0 {
-    ignore(self.listeners.remove(idx))
-    true
-  } else {
-    false
-  }
+  remove_drop_listener(self.listeners, listener_id)
+}
+
+///|
+/// Subscribe to every `FileDropEvent` (`Enter`, `Over`, `Drop`, `Leave`).
+pub fn DndHost::on_event(self : DndHost, cb : (FileDropEvent) -> Unit) -> Int32 {
+  let id = self.next_listener_id
+  self.next_listener_id += 1
+  self.event_listeners.push({ id, cb, })
+  id
+}
+
+///|
+pub fn DndHost::off_event(self : DndHost, listener_id : Int32) -> Bool {
+  remove_drop_listener(self.event_listeners, listener_id)
 }
 
 ///|
 pub fn DndHost::push_event(self : DndHost, ev : FileDropEvent) -> Unit {
   self.queue.push(ev)
+  for l in self.event_listeners.copy() {
+    (l.cb)(ev)
+  }
   if ev.kind == FileDropEventKind::Drop {
-    for l in self.listeners {
+    for l in self.listeners.copy() {
       (l.cb)(ev)
     }
   }
@@ -618,12 +655,13 @@ pub fn DndHost::pending_len(self : DndHost) -> Int32 {
 
 ///|
 pub fn DndHost::listener_count(self : DndHost) -> Int32 {
-  self.listeners.length()
+  self.listeners.length() + self.event_listeners.length()
 }
 
 ///|
 pub fn DndHost::reset_for_reload(self : DndHost) -> Unit {
   self.listeners.clear()
+  self.event_listeners.clear()
   self.queue.clear()
 }
 

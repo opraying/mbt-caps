@@ -211,3 +211,83 @@ test "CapSession reload rescues live survives_reload events, pump handles reentr
   assert_true(after_reload[0].stringify().contains("myapp://nested-stashed"))
   session.close()
 }
+
+///|
+test "CapSession namespaces backlogs per mount and respects stash_reload_event delivery flag" {
+  let session = @CapSession.CapSession::memory()
+  let slot_a : @CapMount.CapSlot[CounterHost] = @CapMount.CapSlot::new(
+    "com.acme.alpha",
+  )
+  let slot_b : @CapMount.CapSlot[CounterHost] = @CapMount.CapSlot::new(
+    "com.acme.beta",
+  )
+  let mk = fn(ns : String, tag : Int32) -> @CapMount.CapMount[CounterHost] {
+    let table : @CapTable.CapTable[CounterHost] = @CapTable.CapTable::new(
+      ns,
+      [
+        @CapTable.OpSpec::new("push", ret=Int, fn(h, _args) {
+          h.value += 1
+          h.pending.push(("state", Json::number((tag + h.value).to_double())))
+          Ok(Int(tag + h.value))
+        }),
+      ],
+      events=[
+        @CapTable.EventSpec::new(
+          "state",
+          Num,
+          kind=Stream,
+          survives_reload=true,
+        ),
+      ],
+    )
+    @CapMount.CapMount::new(
+      table,
+      make_host=fn() { { value: 0, pending: [], } },
+      take_events=fn(h) {
+        let out = h.pending.map(fn(p) -> @CapMount.CapEvent {
+          { channel: p.0, payload: p.1, }
+        })
+        h.pending.clear()
+        out
+      },
+      on_reload=Keep,
+    )
+  }
+  session.mount(slot_a, mk("com.acme.alpha", 100))
+  session.mount(slot_b, mk("com.acme.beta", 200))
+  assert_true(session.dispatch("com.acme.alpha", "push", []) is Ok(_))
+  assert_true(session.dispatch("com.acme.beta", "push", []) is Ok(_))
+  ignore(session.pump())
+  assert_eq(session.take_ns_channel("com.acme.alpha", "state"), [
+    Json::number(101.0),
+  ])
+  // Draining alpha must leave beta's same-named "state" backlog intact.
+  assert_eq(session.take_ns_channel("com.acme.beta", "state"), [
+    Json::number(201.0),
+  ])
+
+  // Stash with deliver_to_subscribers=false emits in pump() return without re-invoking live subscriber.
+  let sub_seen : Array[Json] = []
+  let unsub = session.subscribe("state", fn(p) { sub_seen.push(p) })
+  session.stash_reload_event(
+    "com.acme.alpha",
+    "state",
+    Json::number(102.0),
+    deliver_to_subscribers=false,
+  )
+  let pumped = session.pump()
+  assert_eq(pumped.length(), 1)
+  assert_eq(pumped[0].ns, "com.acme.alpha")
+  assert_eq(sub_seen, [])
+
+  session.stash_reload_event(
+    "com.acme.alpha",
+    "state",
+    Json::number(103.0),
+    deliver_to_subscribers=true,
+  )
+  ignore(session.pump())
+  assert_eq(sub_seen, [Json::number(103.0)])
+  unsub()
+  session.close()
+}

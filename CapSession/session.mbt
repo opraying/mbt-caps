@@ -109,6 +109,31 @@ pub fn SessionScope::prefix(self : SessionScope) -> String {
 }
 
 ///|
+priv struct ReloadStashItem {
+  ns : String
+  channel : String
+  payload : Json
+  deliver_to_subscribers : Bool
+}
+
+///|
+fn channel_backlog_key(ns : String, channel : String) -> String {
+  "\{ns}::\{channel}"
+}
+
+///|
+fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] {
+  match self.channel_backlogs.get(key) {
+    Some(arr) => {
+      let out = arr.copy()
+      arr.clear()
+      out
+    }
+    None => []
+  }
+}
+
+///|
 /// Engine-agnostic, UI-agnostic session owning live capability mounts,
 /// channel backlogs/subscriptions, reload state, and deterministic teardown.
 pub struct CapSession {
@@ -119,7 +144,7 @@ pub struct CapSession {
   priv mounts_by_slot : Map[Int32, @CapMount.AnyMountedCap]
   priv mount_order : Array[String]
   priv channel_backlogs : Map[String, Array[Json]]
-  priv reload_stash : Array[NamespacedCapEvent]
+  priv reload_stash : Array[ReloadStashItem]
   priv subscribers : Map[String, Array[(Int32, (Json) -> Unit)]]
   priv mut next_sub_id : Int32
   priv mut closed : Bool
@@ -278,11 +303,12 @@ fn CapSession::route_event(
     _ => ()
   }
   let spec = cap.event(ev.channel)
-  let buf = match self.channel_backlogs.get(ev.channel) {
+  let key = channel_backlog_key(cap.ns, ev.channel)
+  let buf = match self.channel_backlogs.get(key) {
     Some(arr) => arr
     None => {
       let arr : Array[Json] = []
-      self.channel_backlogs.set(ev.channel, arr)
+      self.channel_backlogs.set(key, arr)
       arr
     }
   }
@@ -321,7 +347,7 @@ pub fn CapSession::dispatch(
   }
   for ev in cap.events {
     if ev.poll_op == Some(op) {
-      let items = self.take_channel(ev.channel)
+      let items = self.take_ns_channel(ns, ev.channel)
       for pending in (cap.pump)() {
         if pending.channel == ev.channel {
           items.push(pending.payload)
@@ -354,13 +380,19 @@ pub fn CapSession::pump(self : CapSession) -> Array[NamespacedCapEvent] {
     let saved = self.reload_stash.copy()
     self.reload_stash.clear()
     for stashed in saved {
-      if self.mounts_by_ns.get(stashed.ns) is Some(cap) {
-        self.route_event(cap, {
-          channel: stashed.channel,
-          payload: stashed.payload,
-        })
+      if stashed.deliver_to_subscribers {
+        if self.mounts_by_ns.get(stashed.ns) is Some(cap) {
+          self.route_event(cap, {
+            channel: stashed.channel,
+            payload: stashed.payload,
+          })
+        }
       }
-      emitted.push(stashed)
+      emitted.push({
+        ns: stashed.ns,
+        channel: stashed.channel,
+        payload: stashed.payload,
+      })
     }
   }
   for ns in self.mount_order {
@@ -459,19 +491,52 @@ pub fn CapSession::subscribe(
 }
 
 ///|
-/// Drain undelivered queued payloads for `channel`.
+/// Drain undelivered queued payloads for `(ns, channel)` without affecting
+/// another mount declaring the same channel name.
+pub fn CapSession::take_ns_channel(
+  self : CapSession,
+  ns : String,
+  channel : String,
+) -> Array[Json] {
+  self.take_backlog_key(channel_backlog_key(ns, channel))
+}
+
+///|
+/// Whether any live MoonBit subscriber is currently listening on `channel`.
+pub fn CapSession::has_subscribers(self : CapSession, channel : String) -> Bool {
+  match self.subscribers.get(channel) {
+    Some(subs) => !subs.is_empty()
+    None => false
+  }
+}
+
+///|
+/// Stash an external reload-surviving payload (e.g. rescued from a guest event
+/// router) inside this session's `reload_stash` so subsequent `pump()` / late
+/// subscribers consume from one source of truth.
+pub fn CapSession::stash_reload_event(
+  self : CapSession,
+  ns : String,
+  channel : String,
+  payload : Json,
+  deliver_to_subscribers~ : Bool = false,
+) -> Unit {
+  if !self.closed {
+    self.reload_stash.push({ ns, channel, payload, deliver_to_subscribers, })
+  }
+}
+
+///|
+/// Drain undelivered queued payloads for `channel` across mounted capabilities.
 pub fn CapSession::take_channel(
   self : CapSession,
   channel : String,
 ) -> Array[Json] {
-  match self.channel_backlogs.get(channel) {
-    Some(arr) => {
-      let out = arr.copy()
-      arr.clear()
-      out
-    }
-    None => []
+  let out : Array[Json] = []
+  for ns in self.mount_order {
+    out.append(self.take_backlog_key(channel_backlog_key(ns, channel)))
   }
+  out
 }
 
 ///|
@@ -484,8 +549,13 @@ pub fn CapSession::reload(self : CapSession) -> Unit {
     if self.mounts_by_ns.get(ns) is Some(cap) {
       for ev in cap.events {
         if ev.survives_reload {
-          for payload in self.take_channel(ev.channel) {
-            self.reload_stash.push({ ns: cap.ns, channel: ev.channel, payload, })
+          for payload in self.take_ns_channel(cap.ns, ev.channel) {
+            self.reload_stash.push({
+              ns: cap.ns,
+              channel: ev.channel,
+              payload,
+              deliver_to_subscribers: true,
+            })
           }
         }
       }
@@ -496,6 +566,7 @@ pub fn CapSession::reload(self : CapSession) -> Unit {
               ns: cap.ns,
               channel: e.channel,
               payload: e.payload,
+              deliver_to_subscribers: true,
             })
           }
         }
