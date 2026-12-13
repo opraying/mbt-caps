@@ -158,6 +158,7 @@ pub fn hotkeys_cap_table() -> @cap_table.CapTable[HotkeyHost] {
 /// guest registers the ones it wants).
 pub fn hotkeys_cap_mount(
   driver~ : &HotkeyDriver? = None,
+  prefix? : String,
 ) -> @cap_mount.CapMount[HotkeyHost] {
   @cap_mount.CapMount::new(
     hotkeys_cap_table(),
@@ -167,6 +168,7 @@ pub fn hotkeys_cap_mount(
           Some(d) => d
           None => NoopHotkeyDriver::new()
         },
+        prefix?,
       )
     },
     take_events=fn(h) {

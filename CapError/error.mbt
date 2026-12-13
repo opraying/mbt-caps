@@ -43,13 +43,40 @@ pub fn CapError::message(self : CapError) -> String {
 }
 
 ///|
+pub fn CapError::domain(_self : CapError) -> String {
+  "caps"
+}
+
+///|
+pub fn CapError::is_unavailable(self : CapError) -> Bool {
+  self is Unsupported(_)
+}
+
+///|
+pub fn CapError::is_cancelled(self : CapError) -> Bool {
+  self is Cancelled(_)
+}
+
+///|
+pub fn CapError::is_timeout(self : CapError) -> Bool {
+  self is Timeout(_)
+}
+
+///|
+pub fn CapError::is_permission_denied(self : CapError) -> Bool {
+  self is PermissionDenied(_)
+}
+
+///|
 pub fn CapError::to_string(self : CapError) -> String {
   "\{self.code()}: \{self.message()}"
 }
 
 ///|
 pub impl Show for CapError with fn output(self, logger) {
-  logger.write_string(self.to_string())
+  logger.write_string(self.code())
+  logger.write_string(": ")
+  logger.write_string(self.message())
 }
 
 ///|

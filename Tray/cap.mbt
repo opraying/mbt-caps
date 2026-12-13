@@ -20,9 +20,15 @@ pub struct TraySession {
 }
 
 ///|
-pub fn TraySession::new(driver : &TrayDriver) -> TraySession {
-  tray_session_seq.val += 1
-  { host: TrayHost::new(driver), prefix: "s\{tray_session_seq.val}:", }
+pub fn TraySession::new(driver : &TrayDriver, prefix? : String) -> TraySession {
+  let p = match prefix {
+    Some(v) => v
+    None => {
+      tray_session_seq.val += 1
+      "s\{tray_session_seq.val}:"
+    }
+  }
+  { host: TrayHost::new(driver), prefix: p, }
 }
 
 ///|
@@ -428,6 +434,7 @@ pub fn tray_cap_table() -> @cap_table.CapTable[TraySession] {
 /// trays it wants, so a dev reload never leaves stale icons in the menu bar.
 pub fn tray_cap_mount(
   driver~ : &TrayDriver? = None,
+  prefix? : String,
 ) -> @cap_mount.CapMount[TraySession] {
   @cap_mount.CapMount::new(
     tray_cap_table(),
@@ -437,6 +444,7 @@ pub fn tray_cap_mount(
           Some(d) => d
           None => NoopTrayDriver::new()
         },
+        prefix?,
       )
     },
     take_events=fn(s) {

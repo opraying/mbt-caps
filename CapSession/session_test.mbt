@@ -154,3 +154,60 @@ test "CapSession::mount/host/dispatch share one instance plus events, reload, st
   assert_true(session.is_closed())
   assert_eq(close_log, ["second", "second", "first"])
 }
+
+///|
+test "CapSession reload rescues live survives_reload events, pump handles reentrancy, mount replaces cleanly, set_wake works" {
+  let wakes = Ref(0)
+  let links = @AppLinks.DeepLinkHost::new()
+  let session = @CapSession.CapSession::new({
+    ..@CapBundle.NativeCapBundle::memory(),
+    app_links: links,
+  })
+  session.set_wake(fn() { wakes.val += 1 })
+  session.wake()
+  assert_eq(wakes.val, 1)
+
+  // Prefix from SessionScope aligns tray and hotkeys hosts.
+  let scope_prefix = session.scope().prefix()
+  let tray_sess = session.host(@CapSession.tray_slot).unwrap()
+  assert_eq(tray_sess.native_id("x"), "\{scope_prefix}x")
+  let hk_host = session.host(@CapSession.hotkeys_slot).unwrap()
+  assert_eq(hk_host.native_id("k"), "\{scope_prefix}k")
+
+  // Replacing eager app_links_slot must close the previous AppLinksSession listener cleanly.
+  let links2 = @AppLinks.DeepLinkHost::new()
+  session.mount(
+    @CapSession.app_links_slot,
+    @AppLinks.app_links_cap_mount(links2),
+  )
+  links.push_url("myapp://old")
+  assert_eq(links.unheard_count(), 1)
+  links2.push_url("myapp://pre-reload")
+  // Note: NOT pumped before reload() — CapSession::reload rescues it from live take_events!
+  session.reload()
+  assert_true(session.has_pending())
+
+  // Reentrant pump(), reload(), and self-unsub inside subscribe must neither recurse nor clobber.
+  let seen : Array[Json] = []
+  let unsub_ref : Ref[() -> Unit] = { val: fn() { () }, }
+  let reentered = Ref(false)
+  unsub_ref.val = session.subscribe("deep_link", fn(payload) {
+    seen.push(payload)
+    if !reentered.val {
+      reentered.val = true
+      ignore(session.pump())
+      links2.push_url("myapp://nested-stashed")
+      session.reload()
+      (unsub_ref.val)()
+    }
+  })
+  ignore(session.pump())
+  assert_eq(seen.length(), 1)
+  // After nested reload + unsub, "myapp://nested-stashed" remains stashed cleanly for next consumer!
+  let after_reload : Array[Json] = []
+  ignore(session.subscribe("deep_link", fn(p) { after_reload.push(p) }))
+  ignore(session.pump())
+  assert_eq(after_reload.length(), 1)
+  assert_true(after_reload[0].stringify().contains("myapp://nested-stashed"))
+  session.close()
+}

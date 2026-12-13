@@ -16,9 +16,14 @@ test "CapError codes, messages, Show formatting, and PermissionPolicy" {
   ]
   for entry in cases {
     let (err, code, msg) = entry
+    assert_eq(err.domain(), "caps")
     assert_eq(err.code(), code)
     assert_eq(err.message(), msg)
     assert_eq(err.to_string(), "\{code}: \{msg}")
+    assert_eq(err.is_unavailable(), code == "unsupported")
+    assert_eq(err.is_cancelled(), code == "cancelled")
+    assert_eq(err.is_timeout(), code == "timeout")
+    assert_eq(err.is_permission_denied(), code == "permission_denied")
   }
   let p1 : @CapError.PermissionPolicy = CheckOnly
   let p2 : @CapError.PermissionPolicy = PromptIfNeeded

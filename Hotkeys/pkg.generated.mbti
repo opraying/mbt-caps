@@ -31,7 +31,7 @@ pub const WIN_MOD_WIN : UInt32 = 0x0008
 
 pub fn hotkey_event_payload(String, String) -> @json.Json
 
-pub fn hotkeys_cap_mount(driver? : &HotkeyDriver?) -> @CapMount.CapMount[HotkeyHost]
+pub fn hotkeys_cap_mount(driver? : &HotkeyDriver?, prefix? : String) -> @CapMount.CapMount[HotkeyHost]
 
 pub fn hotkeys_cap_table() -> @CapTable.CapTable[HotkeyHost]
 
@@ -79,7 +79,7 @@ pub fn HotkeyHost::native_id(Self, String) -> String
 pub fn HotkeyHost::new(&HotkeyDriver) -> Self
 pub fn HotkeyHost::poll_events_json(Self) -> String
 pub fn HotkeyHost::register(Self, String, String) -> Result[String, String]
-pub fn HotkeyHost::session(&HotkeyDriver) -> Self
+pub fn HotkeyHost::session(&HotkeyDriver, prefix? : String) -> Self
 pub fn HotkeyHost::take_events(Self) -> Array[(String, String)]
 pub fn HotkeyHost::unregister(Self, String) -> Bool
 pub fn HotkeyHost::unregister_all(Self) -> Unit

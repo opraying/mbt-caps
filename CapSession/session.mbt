@@ -113,6 +113,7 @@ pub fn SessionScope::prefix(self : SessionScope) -> String {
 /// channel backlogs/subscriptions, reload state, and deterministic teardown.
 pub struct CapSession {
   priv scope : SessionScope
+  priv wake_fn : Ref[() -> Unit]
   priv bundle : @CapBundle.NativeCapBundle
   priv mounts_by_ns : Map[String, @CapMount.AnyMountedCap]
   priv mounts_by_slot : Map[Int32, @CapMount.AnyMountedCap]
@@ -137,6 +138,7 @@ pub fn CapSession::new(
   }
   let self : CapSession = {
     scope: session_scope,
+    wake_fn: Ref(session_scope.wake),
     bundle,
     mounts_by_ns: Map([]),
     mounts_by_slot: Map([]),
@@ -147,13 +149,28 @@ pub fn CapSession::new(
     next_sub_id: 1,
     closed: false,
   }
-  self.mount(tray_slot, @Tray.tray_cap_mount(driver=Some(bundle.tray)))
+  let prefix = session_scope.prefix()
+  self.mount(tray_slot, @Tray.tray_cap_mount(driver=Some(bundle.tray), prefix~))
   self.mount(
     hotkeys_slot,
-    @Hotkeys.hotkeys_cap_mount(driver=Some(bundle.hotkeys)),
+    @Hotkeys.hotkeys_cap_mount(driver=Some(bundle.hotkeys), prefix~),
   )
   self.mount(app_links_slot, @AppLinks.app_links_cap_mount(bundle.app_links))
   self
+}
+
+///|
+/// Replace the host-loop wake callback after session construction.
+pub fn CapSession::set_wake(self : CapSession, wake : () -> Unit) -> Unit {
+  self.wake_fn.val = wake
+}
+
+///|
+/// Request the host loop to wake up for pending capability work.
+pub fn CapSession::wake(self : CapSession) -> Unit {
+  if !self.closed {
+    (self.wake_fn.val)()
+  }
 }
 
 ///|
@@ -188,11 +205,33 @@ pub fn CapSession::mount_erased(
     return
   }
   match self.mounts_by_ns.get(cap.ns) {
-    Some(prev) =>
+    Some(prev) => {
+      if !physical_equal(prev, cap) {
+        (prev.close)()
+      }
       if prev.slot_id is Some(old_id) {
         ignore(self.mounts_by_slot.remove(old_id))
       }
+    }
     None => self.mount_order.push(cap.ns)
+  }
+  if cap.slot_id is Some(sid) {
+    match self.mounts_by_slot.get(sid) {
+      Some(other) if other.ns != cap.ns => {
+        if !physical_equal(other, cap) {
+          (other.close)()
+        }
+        ignore(self.mounts_by_ns.remove(other.ns))
+        ignore(self.mounts_by_slot.remove(sid))
+        for i = 0; i < self.mount_order.length(); i = i + 1 {
+          if self.mount_order[i] == other.ns {
+            ignore(self.mount_order.remove(i))
+            break
+          }
+        }
+      }
+      _ => ()
+    }
   }
   self.mounts_by_ns.set(cap.ns, cap)
   if cap.slot_id is Some(sid) {
@@ -312,7 +351,9 @@ pub fn CapSession::pump(self : CapSession) -> Array[NamespacedCapEvent] {
   }
   let emitted : Array[NamespacedCapEvent] = []
   if !self.reload_stash.is_empty() {
-    for stashed in self.reload_stash.copy() {
+    let saved = self.reload_stash.copy()
+    self.reload_stash.clear()
+    for stashed in saved {
       if self.mounts_by_ns.get(stashed.ns) is Some(cap) {
         self.route_event(cap, {
           channel: stashed.channel,
@@ -321,7 +362,6 @@ pub fn CapSession::pump(self : CapSession) -> Array[NamespacedCapEvent] {
       }
       emitted.push(stashed)
     }
-    self.reload_stash.clear()
   }
   for ns in self.mount_order {
     guard self.mounts_by_ns.get(ns) is Some(cap) else { continue }
@@ -446,6 +486,17 @@ pub fn CapSession::reload(self : CapSession) -> Unit {
         if ev.survives_reload {
           for payload in self.take_channel(ev.channel) {
             self.reload_stash.push({ ns: cap.ns, channel: ev.channel, payload, })
+          }
+        }
+      }
+      if (cap.is_live)() {
+        for e in (cap.take_events)() {
+          if cap.event(e.channel) is Some(ev) && ev.survives_reload {
+            self.reload_stash.push({
+              ns: cap.ns,
+              channel: e.channel,
+              payload: e.payload,
+            })
           }
         }
       }

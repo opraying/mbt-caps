@@ -16,6 +16,7 @@ import {
   "opraying/caps/CapBundle",
   "opraying/caps/Tray",
   "opraying/caps/Hotkeys",
+  "opraying/caps/AppLinks",
 } for "test"
 
 supported_targets = "native+js"

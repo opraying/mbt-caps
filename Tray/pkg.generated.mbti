@@ -27,7 +27,7 @@ pub fn set_tray_item_enabled(Array[TrayMenuItem], String, Bool) -> Array[TrayMen
 
 pub fn toggle_tray_item(Array[TrayMenuItem], String) -> (Array[TrayMenuItem], Bool?) raise TrayError
 
-pub fn tray_cap_mount(driver? : &TrayDriver?) -> @CapMount.CapMount[TraySession]
+pub fn tray_cap_mount(driver? : &TrayDriver?, prefix? : String) -> @CapMount.CapMount[TraySession]
 
 pub fn tray_cap_table() -> @CapTable.CapTable[TraySession]
 
@@ -137,7 +137,7 @@ pub fn TraySession::has_pending_events(Self) -> Bool
 pub fn TraySession::host(Self) -> TrayHost
 pub fn TraySession::ids(Self) -> Array[String]
 pub fn TraySession::native_id(Self, String) -> String
-pub fn TraySession::new(&TrayDriver) -> Self
+pub fn TraySession::new(&TrayDriver, prefix? : String) -> Self
 pub fn TraySession::take_events(Self) -> Array[@json.Json]
 
 #derive(Eq, @debug.Debug)

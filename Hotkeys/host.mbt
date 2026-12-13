@@ -152,14 +152,18 @@ pub fn HotkeyHost::new(driver : &HotkeyDriver) -> HotkeyHost {
 
 ///|
 /// A host with its own `s<n>:` driver id namespace (see `HotkeyHost`).
-pub fn HotkeyHost::session(driver : &HotkeyDriver) -> HotkeyHost {
-  hotkey_session_seq.val += 1
-  {
-    driver,
-    prefix: "s\{hotkey_session_seq.val}:",
-    active: Map([]),
-    pending_events: [],
+pub fn HotkeyHost::session(
+  driver : &HotkeyDriver,
+  prefix? : String,
+) -> HotkeyHost {
+  let p = match prefix {
+    Some(v) => v
+    None => {
+      hotkey_session_seq.val += 1
+      "s\{hotkey_session_seq.val}:"
+    }
   }
+  { driver, prefix: p, active: Map([]), pending_events: [], }
 }
 
 ///|
