@@ -198,3 +198,26 @@ test "WindowManagerDriver desktop polish methods and defaults" {
   assert_eq(minimal.set_app_badge("3"), false)
   assert_eq(minimal.set_taskbar_progress(1, Some(0.5)), false)
 }
+
+///|
+test "WindowSession isolates secondary windows and close_all_secondary per session" {
+  let mgr = @window.MemoryWindowManager::single_display(1440.0, 900.0, 2.0)
+  let s1 = @window.WindowSession::new(mgr)
+  let s2 = @window.WindowSession::new(mgr)
+  let w1 = s1.open_window(@window.SecondaryWindowSpec::new("s1-win")).unwrap()
+  let w2 = s2.open_window(@window.SecondaryWindowSpec::new("s2-win")).unwrap()
+  assert_eq(s1.list_windows(), [w1])
+  assert_eq(s2.list_windows(), [w2])
+  // Cross-session mutation and close must fail safely.
+  assert_false(s1.set_window_title(w2, "Hijacked"))
+  assert_false(s1.close_window(w2))
+  assert_eq(s2.list_windows(), [w2])
+  // Closing all on s1 must not touch s2's window.
+  s1.close_all_secondary()
+  assert_eq(s1.list_windows(), [])
+  assert_eq(s2.list_windows(), [w2])
+  // Passing WindowSession as &WindowManagerDriver works uniformly.
+  let drv : &@window.WindowManagerDriver = s2
+  drv.close_all_secondary()
+  assert_eq(mgr.list_windows(), [])
+}

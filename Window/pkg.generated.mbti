@@ -310,6 +310,24 @@ pub fn WindowPointerEvents::from_wire_string(String) -> Self
 pub fn WindowPointerEvents::to_wire_string(Self) -> String
 pub impl Show for WindowPointerEvents
 
+pub struct WindowSession {
+  // private fields
+}
+pub fn WindowSession::close_all_secondary(Self) -> Unit
+pub fn WindowSession::close_window(Self, String) -> Bool
+pub fn WindowSession::configure_panel(Self, String, PanelSpec) -> Bool
+pub fn WindowSession::focus_window(Self, String) -> Bool
+pub fn WindowSession::hide_window(Self, String) -> Bool
+pub fn WindowSession::list_displays(Self) -> Array[DisplayInfo]
+pub fn WindowSession::list_windows(Self) -> Array[String]
+pub fn WindowSession::new(&WindowManagerDriver) -> Self
+pub fn WindowSession::open_window(Self, SecondaryWindowSpec) -> Result[String, String]
+pub fn WindowSession::set_hit_test_mode(Self, String, HitTestMode) -> Bool
+pub fn WindowSession::set_window_bounds(Self, String, Double, Double, Double, Double) -> Bool
+pub fn WindowSession::set_window_title(Self, String, String) -> Bool
+pub fn WindowSession::show_window(Self, String) -> Bool
+pub impl WindowManagerDriver for WindowSession
+
 #derive(Eq, @debug.Debug)
 pub(all) struct WindowSpecV2 {
   id : String

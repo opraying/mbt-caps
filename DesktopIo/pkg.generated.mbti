@@ -119,6 +119,17 @@ pub fn DndHost::pending_len(Self) -> Int32
 pub fn DndHost::push_event(Self, FileDropEvent) -> Unit
 pub fn DndHost::reset_for_reload(Self) -> Unit
 
+pub struct DndSession {
+  // private fields
+}
+pub fn DndSession::attach(Self) -> Unit
+pub fn DndSession::detach(Self) -> Unit
+pub fn DndSession::drain_events(Self) -> Array[FileDropEvent]
+pub fn DndSession::is_attached(Self) -> Bool
+pub fn DndSession::new(DndHost) -> Self
+pub fn DndSession::pending_len(Self) -> Int32
+pub fn DndSession::reset_for_reload(Self) -> Unit
+
 #derive(Eq, @debug.Debug)
 pub(all) struct DocumentChromeUpdate {
   doc_id : String
@@ -393,6 +404,18 @@ pub fn[D : NotificationDriver] NotificationHost::new(D) -> Self
 pub fn NotificationHost::new_dyn(&NotificationDriver) -> Self
 pub fn NotificationHost::push_event(Self, NotificationEvent) -> Unit
 pub fn NotificationHost::show(Self, NotificationSpec) -> Unit raise DesktopIoError
+
+pub struct NotificationSession {
+  // private fields
+}
+pub fn NotificationSession::close(Self, String) -> Unit
+pub fn NotificationSession::close_all(Self) -> Unit
+pub fn NotificationSession::guest_id(Self, String) -> String
+pub fn NotificationSession::ids(Self) -> Array[String]
+pub fn NotificationSession::native_id(Self, String) -> String
+pub fn NotificationSession::new(&NotificationDriver, prefix? : String) -> Self
+pub fn NotificationSession::prefix(Self) -> String
+pub fn NotificationSession::show(Self, NotificationSpec) -> Unit raise DesktopIoError
 
 #derive(Eq, @debug.Debug)
 pub(all) struct NotificationSpec {

@@ -271,3 +271,64 @@ test "EyedropperHost + ScreenColorSample sRGB hex & cancel" {
   assert_eq(mem.pick_count(), 2)
   assert_eq(mem.cancel_count(), 1)
 }
+
+///|
+test "NotificationSession and DndSession isolate close_all and reload per session" {
+  let ndrv = @desktop_io.MemoryNotificationDriver::new()
+  let n1 = @desktop_io.NotificationSession::new(ndrv)
+  let n2 = @desktop_io.NotificationSession::new(ndrv)
+  n1.show({
+    id: "alert",
+    title: "S1",
+    body: "one",
+    subtitle: None,
+    silent: true,
+    actions: [],
+  })
+  n2.show({
+    id: "alert",
+    title: "S2",
+    body: "two",
+    subtitle: None,
+    silent: true,
+    actions: [],
+  })
+  assert_eq(ndrv.active_specs().length(), 2)
+  assert_eq(n1.ids(), ["alert"])
+  assert_eq(n2.ids(), ["alert"])
+  n1.close_all()
+  assert_eq(n1.ids(), [])
+  assert_eq(ndrv.active_specs().length(), 1)
+  assert_eq(ndrv.active_specs()[0].title, "S2")
+  n2.close_all()
+  assert_eq(ndrv.active_specs().length(), 0)
+
+  let dnd_host = @desktop_io.DndHost::new()
+  let d1 = @desktop_io.DndSession::new(dnd_host)
+  let d2 = @desktop_io.DndSession::new(dnd_host)
+  assert_eq(dnd_host.listener_count(), 2)
+  dnd_host.push_event({
+    kind: @desktop_io.FileDropEventKind::Drop,
+    x: 10.0,
+    y: 20.0,
+    paths: ["/tmp/a.txt"],
+    mime_types: ["text/plain"],
+  })
+  assert_eq(d1.drain_events().length(), 1)
+  assert_eq(d2.drain_events().length(), 1)
+  // Reloading/detaching d1 leaves d2 receiving events on dnd_host.
+  d1.reset_for_reload()
+  assert_false(d1.is_attached())
+  assert_eq(dnd_host.listener_count(), 1)
+  dnd_host.push_event({
+    kind: @desktop_io.FileDropEventKind::Drop,
+    x: 12.0,
+    y: 24.0,
+    paths: ["/tmp/b.txt"],
+    mime_types: ["text/plain"],
+  })
+  assert_eq(d1.pending_len(), 0)
+  assert_eq(d2.drain_events().length(), 1)
+  d2.reset_for_reload()
+  assert_eq(dnd_host.listener_count(), 0)
+}
