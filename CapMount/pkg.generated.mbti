@@ -13,6 +13,32 @@ import {
 // Errors
 
 // Types and methods
+pub struct AnyMountedCap {
+  ns : String
+  doc : String
+  types : Array[@CapTable.NamedType]
+  ops : Array[CapOpMeta]
+  events : Array[@CapTable.EventSpec]
+  eager : Bool
+  slot_id : Int32?
+  is_live : () -> Bool
+  ensure_live : () -> Unit
+  dispatch : (String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+  pump : () -> Array[CapEvent]
+  step_frame : () -> Bool
+  has_pending : () -> Bool
+  reload : () -> Unit
+  close : () -> Unit
+  // private fields
+}
+pub fn AnyMountedCap::event(Self, String) -> @CapTable.EventSpec?
+pub fn[H] AnyMountedCap::host(Self, CapSlot[H]) -> H?
+pub fn AnyMountedCap::op_names(Self) -> Array[String]
+
+pub struct CapDyn {
+  // private fields
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct CapEvent {
   channel : String
@@ -23,14 +49,35 @@ pub(all) struct CapMount[H] {
   table : @CapTable.CapTable[H]
   make_host : () -> H
   pump : ((H) -> Unit)?
+  step_frame : ((H) -> Bool)?
   take_events : (H) -> Array[CapEvent]
   has_pending : (H) -> Bool
   on_reload : ReloadPolicy
   destroy : (H) -> Unit
   eager : Bool
 }
+pub fn[H] CapMount::erase(Self[H], slot? : CapSlot[H]) -> AnyMountedCap
 pub fn[H] CapMount::instance(Self[H]) -> MountedCap[H]
-pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H) -> Unit)?, take_events? : (H) -> Array[CapEvent], has_pending? : (H) -> Bool, on_reload? : ReloadPolicy, destroy? : (H) -> Unit, eager? : Bool) -> Self[H]
+pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H) -> Unit)?, step_frame? : ((H) -> Bool)?, take_events? : (H) -> Array[CapEvent], has_pending? : (H) -> Bool, on_reload? : ReloadPolicy, destroy? : (H) -> Unit, eager? : Bool) -> Self[H]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CapOpMeta {
+  name : String
+  args : Array[(String, @CapTable.TypeDesc)]
+  ret : @CapTable.TypeDesc
+  doc : String
+  hidden : Bool
+}
+
+pub struct CapSlot[H] {
+  ns : String
+  // private fields
+}
+pub fn[H] CapSlot::id(Self[H]) -> Int32
+pub fn[H] CapSlot::new(String) -> Self[H]
+pub fn[H] CapSlot::ns(Self[H]) -> String
+pub fn[H] CapSlot::pack(Self[H], H) -> CapDyn
+pub fn[H] CapSlot::unpack(Self[H], CapDyn) -> H?
 
 pub struct MountedCap[H] {
   mount : CapMount[H]
@@ -38,11 +85,14 @@ pub struct MountedCap[H] {
 }
 pub fn[H] MountedCap::close(Self[H]) -> Unit
 pub fn[H] MountedCap::dispatch(Self[H], String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn[H] MountedCap::erase(Self[H], CapSlot[H]) -> AnyMountedCap
+pub fn[H] MountedCap::erase_untyped(Self[H]) -> AnyMountedCap
 pub fn[H] MountedCap::has_pending(Self[H]) -> Bool
 pub fn[H] MountedCap::host(Self[H]) -> H
 pub fn[H] MountedCap::is_live(Self[H]) -> Bool
 pub fn[H] MountedCap::pump(Self[H]) -> Array[CapEvent]
 pub fn[H] MountedCap::reload(Self[H]) -> Unit
+pub fn[H] MountedCap::step_frame(Self[H]) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ReloadPolicy {

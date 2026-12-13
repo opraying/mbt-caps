@@ -66,3 +66,48 @@ test "reload policy and close" {
   assert_eq(destroyed.open, 0)
   assert_false(d.is_live())
 }
+
+///|
+test "CapMount::step_frame, CapSlot pack/unpack, and AnyMountedCap erasure share live host" {
+  let active = Ref(false)
+  let steps = Ref(0)
+  let c : Res = { open: 0, made: 0, }
+  let mount = @CapMount.CapMount::new(
+    @CapTable.CapTable::new("res", [
+      @CapTable.OpSpec::new("open", ret=Int, fn(r : Res, _args) {
+        r.open += 1
+        Ok(Int(r.open))
+      }),
+    ]),
+    make_host=fn() {
+      c.made += 1
+      c
+    },
+    step_frame=Some(fn(_r) {
+      steps.val += 1
+      active.val
+    }),
+    destroy=fn(r) { r.open = 0 },
+  )
+  let slot_res : @CapMount.CapSlot[Res] = @CapMount.CapSlot::new("res")
+  let slot_other : @CapMount.CapSlot[Int32] = @CapMount.CapSlot::new("other")
+  let erased = mount.erase(slot=slot_res)
+  // Not live yet -> step_frame is false without instantiating the host.
+  assert_false((erased.is_live)())
+  assert_false((erased.step_frame)())
+  assert_eq(c.made, 0)
+  assert_eq(steps.val, 0)
+  // Wrong slot rejects type-safe unpack.
+  let packed = slot_res.pack(c)
+  assert_true(slot_other.unpack(packed) is None)
+  // Dispatch lazily creates host once; host(slot_res) recovers the exact same instance.
+  assert_true((erased.dispatch)("open", []) is Ok(Int(1)))
+  assert_eq(c.made, 1)
+  let recovered = erased.host(slot_res).unwrap()
+  assert_eq(recovered.open, 1)
+  active.val = true
+  assert_true((erased.step_frame)())
+  assert_eq(steps.val, 1)
+  (erased.close)()
+  assert_eq(c.open, 0)
+}

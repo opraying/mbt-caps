@@ -1,0 +1,186 @@
+///|
+let next_cap_slot_id : Ref[Int32] = Ref(1)
+
+///|
+/// Zero-FFI strongly-typed slot key for recovering a host `H` from an erased
+/// `AnyMountedCap` without unsafe coercions (`native + js`).
+pub struct CapSlot[H] {
+  priv id : Int32
+  ns : String
+  priv cell : Ref[H?]
+}
+
+///|
+/// Type-erased box produced by `CapSlot::pack`, recoverable only by the
+/// originating `CapSlot[H]`.
+pub struct CapDyn {
+  priv slot_id : Int32
+  priv write : () -> Unit
+}
+
+///|
+pub fn[H] CapSlot::new(ns : String) -> CapSlot[H] {
+  let id = next_cap_slot_id.val
+  next_cap_slot_id.val = id + 1
+  { id, ns, cell: Ref(None), }
+}
+
+///|
+pub fn[H] CapSlot::id(self : CapSlot[H]) -> Int32 {
+  self.id
+}
+
+///|
+pub fn[H] CapSlot::ns(self : CapSlot[H]) -> String {
+  self.ns
+}
+
+///|
+pub fn[H] CapSlot::pack(self : CapSlot[H], value : H) -> CapDyn {
+  let cell = self.cell
+  { slot_id: self.id, write: fn() { cell.val = Some(value) }, }
+}
+
+///|
+pub fn[H] CapSlot::unpack(self : CapSlot[H], box : CapDyn) -> H? {
+  if box.slot_id != self.id {
+    return None
+  }
+  self.cell.val = None
+  (box.write)()
+  let out = self.cell.val
+  self.cell.val = None
+  out
+}
+
+///|
+/// Metadata of one declared capability op without holding `H`.
+#derive(Eq, Debug)
+pub(all) struct CapOpMeta {
+  name : String
+  args : Array[(String, @CapTable.TypeDesc)]
+  ret : @CapTable.TypeDesc
+  doc : String
+  hidden : Bool
+}
+
+///|
+/// Type-erased live capability view shared by `CapSession` and `CapsHermes`
+/// so one `MountedCap[H]` instance serves typed native lookups and dynamic dispatch.
+pub struct AnyMountedCap {
+  ns : String
+  doc : String
+  types : Array[@CapTable.NamedType]
+  ops : Array[CapOpMeta]
+  events : Array[@CapTable.EventSpec]
+  eager : Bool
+  slot_id : Int32?
+  is_live : () -> Bool
+  ensure_live : () -> Unit
+  dispatch : (String, Array[@HostValue.HostArg]) -> Result[
+    @HostValue.HostRet,
+    @HostValue.HostError,
+  ]
+  pump : () -> Array[CapEvent]
+  step_frame : () -> Bool
+  has_pending : () -> Bool
+  reload : () -> Unit
+  close : () -> Unit
+  priv host_dyn : (() -> CapDyn)?
+}
+
+///|
+pub fn AnyMountedCap::op_names(self : AnyMountedCap) -> Array[String] {
+  self.ops.map(fn(op) { op.name })
+}
+
+///|
+pub fn AnyMountedCap::event(
+  self : AnyMountedCap,
+  channel : String,
+) -> @CapTable.EventSpec? {
+  for ev in self.events {
+    if ev.channel == channel {
+      return Some(ev)
+    }
+  }
+  None
+}
+
+///|
+/// Recover the typed host `H` if `self` was erased with `slot`, lazily
+/// instantiating the host on first access.
+pub fn[H] AnyMountedCap::host(self : AnyMountedCap, slot : CapSlot[H]) -> H? {
+  match self.host_dyn {
+    Some(get_dyn) => slot.unpack(get_dyn())
+    None => None
+  }
+}
+
+///|
+fn[H] build_any_mounted(
+  cap : MountedCap[H],
+  slot_id : Int32?,
+  host_dyn : (() -> CapDyn)?,
+) -> AnyMountedCap {
+  let t = cap.mount.table
+  let ops = t.ops.map(fn(op) -> CapOpMeta {
+    {
+      name: op.name,
+      args: op.args,
+      ret: op.ret,
+      doc: op.doc,
+      hidden: op.hidden,
+    }
+  })
+  {
+    ns: t.ns,
+    doc: t.doc,
+    types: t.types,
+    ops,
+    events: t.events,
+    eager: cap.mount.eager,
+    slot_id,
+    is_live: fn() { cap.is_live() },
+    ensure_live: fn() { ignore(cap.host()) },
+    dispatch: fn(op, args) { cap.dispatch(op, args) },
+    pump: fn() { cap.pump() },
+    step_frame: fn() { cap.step_frame() },
+    has_pending: fn() { cap.has_pending() },
+    reload: fn() { cap.reload() },
+    close: fn() { cap.close() },
+    host_dyn,
+  }
+}
+
+///|
+/// Erase `self` together with typed witness `slot`.
+pub fn[H] MountedCap::erase(
+  self : MountedCap[H],
+  slot : CapSlot[H],
+) -> AnyMountedCap {
+  build_any_mounted(
+    self,
+    Some(slot.id()),
+    Some(fn() { slot.pack(self.host()) }),
+  )
+}
+
+///|
+/// Erase `self` without a typed slot witness (dynamic dispatch / lifecycle only).
+pub fn[H] MountedCap::erase_untyped(self : MountedCap[H]) -> AnyMountedCap {
+  build_any_mounted(self, None, None)
+}
+
+///|
+/// Instantiate a `MountedCap[H]` and erase it (with optional typed `slot`).
+pub fn[H] CapMount::erase(
+  self : CapMount[H],
+  slot? : CapSlot[H],
+) -> AnyMountedCap {
+  let inst = self.instance()
+  match slot {
+    Some(s) => inst.erase(s)
+    None => inst.erase_untyped()
+  }
+}

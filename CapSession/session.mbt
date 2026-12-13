@@ -1,0 +1,514 @@
+///|
+/// Built-in typed slot for the per-session tray manager.
+pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession] = @CapMount.CapSlot::new(
+  "tray",
+)
+
+///|
+/// Built-in typed slot for the per-session global hotkey registry.
+pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost] = @CapMount.CapSlot::new(
+  "hotkeys",
+)
+
+///|
+/// Built-in typed slot for the per-session deep-link stream.
+pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession] = @CapMount.CapSlot::new(
+  "appLinks",
+)
+
+///|
+/// Event emitted by `CapSession::pump`, qualified by capability namespace.
+#derive(Eq, Debug)
+pub(all) struct NamespacedCapEvent {
+  ns : String
+  channel : String
+  payload : Json
+}
+
+///|
+/// Optional host primary-window control callbacks scoped to one window/session.
+pub(all) struct PrimaryWindowHooks {
+  window_id : String
+  set_title : (String) -> Unit
+  resize : (Double, Double) -> Unit
+  minimize : () -> Unit
+  toggle_maximize : () -> Unit
+  start_drag : () -> Unit
+  close : () -> Unit
+  configure_chrome : (String) -> Unit
+  dimensions : () -> (Double, Double, Double)
+}
+
+///|
+pub fn PrimaryWindowHooks::noop(
+  window_id~ : String = "main",
+) -> PrimaryWindowHooks {
+  {
+    window_id,
+    set_title: fn(_) { () },
+    resize: fn(_, _) { () },
+    minimize: fn() { () },
+    toggle_maximize: fn() { () },
+    start_drag: fn() { () },
+    close: fn() { () },
+    configure_chrome: fn(_) { () },
+    dimensions: fn() { (0.0, 0.0, 1.0) },
+  }
+}
+
+///|
+let next_session_seq : Ref[Int32] = Ref(0)
+
+///|
+/// Per-session isolation metadata and runtime integration hooks.
+pub(all) struct SessionScope {
+  session_id : String
+  app_id : String
+  data_dir : String?
+  fs_root : String?
+  fs_disk : @Fs.FsDiskOps?
+  primary_window : PrimaryWindowHooks?
+  wake : () -> Unit
+  monotonic_nanos : () -> Int64
+}
+
+///|
+pub fn SessionScope::new(
+  session_id? : String,
+  app_id~ : String = "app",
+  data_dir? : String,
+  fs_root? : String,
+  fs_disk? : @Fs.FsDiskOps,
+  primary_window? : PrimaryWindowHooks,
+  wake~ : () -> Unit = fn() { () },
+  monotonic_nanos~ : () -> Int64 = fn() { 0L },
+) -> SessionScope {
+  let sid = match session_id {
+    Some(id) => id
+    None => {
+      next_session_seq.val += 1
+      "s\{next_session_seq.val}"
+    }
+  }
+  {
+    session_id: sid,
+    app_id,
+    data_dir,
+    fs_root,
+    fs_disk,
+    primary_window,
+    wake,
+    monotonic_nanos,
+  }
+}
+
+///|
+/// Deterministic session prefix (`"<session_id>:"`) for shared OS resources.
+pub fn SessionScope::prefix(self : SessionScope) -> String {
+  "\{self.session_id}:"
+}
+
+///|
+/// Engine-agnostic, UI-agnostic session owning live capability mounts,
+/// channel backlogs/subscriptions, reload state, and deterministic teardown.
+pub struct CapSession {
+  priv scope : SessionScope
+  priv bundle : @CapBundle.NativeCapBundle
+  priv mounts_by_ns : Map[String, @CapMount.AnyMountedCap]
+  priv mounts_by_slot : Map[Int32, @CapMount.AnyMountedCap]
+  priv mount_order : Array[String]
+  priv channel_backlogs : Map[String, Array[Json]]
+  priv reload_stash : Array[NamespacedCapEvent]
+  priv subscribers : Map[String, Array[(Int32, (Json) -> Unit)]]
+  priv mut next_sub_id : Int32
+  priv mut closed : Bool
+}
+
+///|
+/// Construct an isolated capability session backed by `bundle`, auto-mounting
+/// the standard `CapTable`/`CapMount` capabilities (`tray`, `hotkeys`, `appLinks`).
+pub fn CapSession::new(
+  bundle : @CapBundle.NativeCapBundle,
+  scope? : SessionScope,
+) -> CapSession {
+  let session_scope = match scope {
+    Some(s) => s
+    None => SessionScope::new()
+  }
+  let self : CapSession = {
+    scope: session_scope,
+    bundle,
+    mounts_by_ns: Map([]),
+    mounts_by_slot: Map([]),
+    mount_order: [],
+    channel_backlogs: Map([]),
+    reload_stash: [],
+    subscribers: Map([]),
+    next_sub_id: 1,
+    closed: false,
+  }
+  self.mount(tray_slot, @Tray.tray_cap_mount(driver=Some(bundle.tray)))
+  self.mount(
+    hotkeys_slot,
+    @Hotkeys.hotkeys_cap_mount(driver=Some(bundle.hotkeys)),
+  )
+  self.mount(app_links_slot, @AppLinks.app_links_cap_mount(bundle.app_links))
+  self
+}
+
+///|
+/// Deterministic in-memory session constructor for tests and headless verification.
+pub fn CapSession::memory(
+  app_id~ : String = "test.app",
+  platform~ : String = "memory",
+) -> CapSession {
+  CapSession::new(
+    @CapBundle.NativeCapBundle::memory(platform~),
+    scope=SessionScope::new(app_id~),
+  )
+}
+
+///|
+/// Mount or replace a strongly typed `CapMount[H]` under `slot`.
+pub fn[H] CapSession::mount(
+  self : CapSession,
+  slot : @CapMount.CapSlot[H],
+  cap_mount : @CapMount.CapMount[H],
+) -> Unit {
+  self.mount_erased(cap_mount.erase(slot~))
+}
+
+///|
+/// Mount or replace an already type-erased capability mount.
+pub fn CapSession::mount_erased(
+  self : CapSession,
+  cap : @CapMount.AnyMountedCap,
+) -> Unit {
+  if self.closed {
+    return
+  }
+  match self.mounts_by_ns.get(cap.ns) {
+    Some(prev) =>
+      if prev.slot_id is Some(old_id) {
+        ignore(self.mounts_by_slot.remove(old_id))
+      }
+    None => self.mount_order.push(cap.ns)
+  }
+  self.mounts_by_ns.set(cap.ns, cap)
+  if cap.slot_id is Some(sid) {
+    self.mounts_by_slot.set(sid, cap)
+  }
+  if cap.eager {
+    (cap.ensure_live)()
+  }
+}
+
+///|
+/// Recover the typed host `H` for `slot` (lazily instantiating it if needed).
+/// Returns `None` if this session is closed or `slot` is not mounted.
+pub fn[H] CapSession::host(
+  self : CapSession,
+  slot : @CapMount.CapSlot[H],
+) -> H? {
+  if self.closed {
+    return None
+  }
+  let entry = match self.mounts_by_slot.get(slot.id()) {
+    Some(m) => Some(m)
+    None => self.mounts_by_ns.get(slot.ns)
+  }
+  match entry {
+    Some(m) => m.host(slot)
+    None => None
+  }
+}
+
+///|
+fn CapSession::route_event(
+  self : CapSession,
+  cap : @CapMount.AnyMountedCap,
+  ev : @CapMount.CapEvent,
+) -> Unit {
+  match self.subscribers.get(ev.channel) {
+    Some(subs) if !subs.is_empty() => {
+      for sub in subs.copy() {
+        (sub.1)(ev.payload)
+      }
+      return
+    }
+    _ => ()
+  }
+  let spec = cap.event(ev.channel)
+  let buf = match self.channel_backlogs.get(ev.channel) {
+    Some(arr) => arr
+    None => {
+      let arr : Array[Json] = []
+      self.channel_backlogs.set(ev.channel, arr)
+      arr
+    }
+  }
+  match spec {
+    Some({ kind: State, .. }) => {
+      buf.clear()
+      buf.push(ev.payload)
+    }
+    _ => {
+      let keep = match spec {
+        Some(s) => s.buffer.max(1)
+        None => 256
+      }
+      buf.push(ev.payload)
+      while buf.length() > keep {
+        ignore(buf.remove(0))
+      }
+    }
+  }
+}
+
+///|
+/// Route a dynamic `(ns, op, args)` invocation to the matching mounted capability,
+/// coordinating `poll_op` pulls with channel backlogs so push and pull never split.
+pub fn CapSession::dispatch(
+  self : CapSession,
+  ns : String,
+  op : String,
+  args : Array[@HostValue.HostArg],
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  if self.closed {
+    return Err(@HostValue.HostError::closed("CapSession is closed"))
+  }
+  guard self.mounts_by_ns.get(ns) is Some(cap) else {
+    return Err(@HostValue.HostError::unsupported_op("\{ns}.\{op}"))
+  }
+  for ev in cap.events {
+    if ev.poll_op == Some(op) {
+      let items = self.take_channel(ev.channel)
+      for pending in (cap.pump)() {
+        if pending.channel == ev.channel {
+          items.push(pending.payload)
+        } else {
+          self.route_event(cap, pending)
+        }
+      }
+      return Ok(Str(Json::array(items).stringify()))
+    }
+  }
+  (cap.dispatch)(op, args)
+}
+
+///|
+/// Poll async driver completion queues on the underlying bundle.
+pub fn CapSession::poll_tasks(self : CapSession) -> Unit {
+  if !self.closed {
+    (self.bundle.core.poll_tasks)()
+  }
+}
+
+///|
+/// Flush reloaded stashed events and pump all live capability mounts.
+pub fn CapSession::pump(self : CapSession) -> Array[NamespacedCapEvent] {
+  if self.closed {
+    return []
+  }
+  let emitted : Array[NamespacedCapEvent] = []
+  if !self.reload_stash.is_empty() {
+    for stashed in self.reload_stash.copy() {
+      if self.mounts_by_ns.get(stashed.ns) is Some(cap) {
+        self.route_event(cap, {
+          channel: stashed.channel,
+          payload: stashed.payload,
+        })
+      }
+      emitted.push(stashed)
+    }
+    self.reload_stash.clear()
+  }
+  for ns in self.mount_order {
+    guard self.mounts_by_ns.get(ns) is Some(cap) else { continue }
+    for ev in (cap.pump)() {
+      self.route_event(cap, ev)
+      emitted.push({ ns: cap.ns, channel: ev.channel, payload: ev.payload, })
+    }
+  }
+  emitted
+}
+
+///|
+/// Step continuous frame-synchronized capability work; returns `true` when any
+/// mount asks to keep the host frame loop awake.
+pub fn CapSession::step_frame(self : CapSession) -> Bool {
+  if self.closed {
+    return false
+  }
+  let mut keep_awake = false
+  for ns in self.mount_order {
+    if self.mounts_by_ns.get(ns) is Some(cap) {
+      if (cap.step_frame)() {
+        keep_awake = true
+      }
+    }
+  }
+  keep_awake
+}
+
+///|
+/// Whether pending async work, buffered events, or live mount events await delivery.
+pub fn CapSession::has_pending(self : CapSession) -> Bool {
+  if self.closed {
+    return false
+  }
+  if !self.reload_stash.is_empty() || (self.bundle.core.has_pending)() {
+    return true
+  }
+  for _channel, arr in self.channel_backlogs {
+    if !arr.is_empty() {
+      return true
+    }
+  }
+  for ns in self.mount_order {
+    if self.mounts_by_ns.get(ns) is Some(cap) && (cap.has_pending)() {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Subscribe to push events on `channel`, optionally draining buffered events
+/// immediately; returns an idempotent unsubscribe closure.
+pub fn CapSession::subscribe(
+  self : CapSession,
+  channel : String,
+  on_event : (Json) -> Unit,
+  replay_backlog~ : Bool = true,
+) -> () -> Unit {
+  if self.closed {
+    return fn() { () }
+  }
+  let sub_id = self.next_sub_id
+  self.next_sub_id += 1
+  let list = match self.subscribers.get(channel) {
+    Some(arr) => arr
+    None => {
+      let arr : Array[(Int32, (Json) -> Unit)] = []
+      self.subscribers.set(channel, arr)
+      arr
+    }
+  }
+  list.push((sub_id, on_event))
+  if replay_backlog {
+    for payload in self.take_channel(channel) {
+      on_event(payload)
+    }
+  }
+  let active = Ref(true)
+  fn() {
+    if !active.val {
+      return
+    }
+    active.val = false
+    if self.subscribers.get(channel) is Some(arr) {
+      for i = 0; i < arr.length(); i = i + 1 {
+        if arr[i].0 == sub_id {
+          ignore(arr.remove(i))
+          break
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Drain undelivered queued payloads for `channel`.
+pub fn CapSession::take_channel(
+  self : CapSession,
+  channel : String,
+) -> Array[Json] {
+  match self.channel_backlogs.get(channel) {
+    Some(arr) => {
+      let out = arr.copy()
+      arr.clear()
+      out
+    }
+    None => []
+  }
+}
+
+///|
+/// Apply reload policies across all mounts while stashing `survives_reload` backlogs.
+pub fn CapSession::reload(self : CapSession) -> Unit {
+  if self.closed {
+    return
+  }
+  for ns in self.mount_order {
+    if self.mounts_by_ns.get(ns) is Some(cap) {
+      for ev in cap.events {
+        if ev.survives_reload {
+          for payload in self.take_channel(ev.channel) {
+            self.reload_stash.push({ ns: cap.ns, channel: ev.channel, payload, })
+          }
+        }
+      }
+    }
+  }
+  self.channel_backlogs.clear()
+  for ns in self.mount_order {
+    if self.mounts_by_ns.get(ns) is Some(cap) {
+      (cap.reload)()
+    }
+  }
+}
+
+///|
+/// Deterministically close all mounted capabilities in reverse mount order (idempotent).
+pub fn CapSession::close(self : CapSession) -> Unit {
+  if self.closed {
+    return
+  }
+  self.closed = true
+  let mut i = self.mount_order.length() - 1
+  while i >= 0 {
+    let ns = self.mount_order[i]
+    if self.mounts_by_ns.get(ns) is Some(cap) {
+      (cap.close)()
+    }
+    i -= 1
+  }
+  self.channel_backlogs.clear()
+  self.reload_stash.clear()
+  self.subscribers.clear()
+}
+
+///|
+pub fn CapSession::mounts(self : CapSession) -> Array[@CapMount.AnyMountedCap] {
+  let out : Array[@CapMount.AnyMountedCap] = []
+  for ns in self.mount_order {
+    if self.mounts_by_ns.get(ns) is Some(cap) {
+      out.push(cap)
+    }
+  }
+  out
+}
+
+///|
+pub fn CapSession::mount_by_ns(
+  self : CapSession,
+  ns : String,
+) -> @CapMount.AnyMountedCap? {
+  self.mounts_by_ns.get(ns)
+}
+
+///|
+pub fn CapSession::bundle(self : CapSession) -> @CapBundle.NativeCapBundle {
+  self.bundle
+}
+
+///|
+pub fn CapSession::scope(self : CapSession) -> SessionScope {
+  self.scope
+}
+
+///|
+pub fn CapSession::is_closed(self : CapSession) -> Bool {
+  self.closed
+}

@@ -1,0 +1,84 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps/CapSession"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "opraying/caps/AppLinks",
+  "opraying/caps/CapBundle",
+  "opraying/caps/CapMount",
+  "opraying/caps/Fs",
+  "opraying/caps/Hotkeys",
+  "opraying/caps/Tray",
+  "opraying/host-value/HostValue",
+}
+
+// Values
+pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession]
+
+pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost]
+
+pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
+
+// Errors
+
+// Types and methods
+pub struct CapSession {
+  // private fields
+}
+pub fn CapSession::bundle(Self) -> @CapBundle.NativeCapBundle
+pub fn CapSession::close(Self) -> Unit
+pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::has_pending(Self) -> Bool
+pub fn[H] CapSession::host(Self, @CapMount.CapSlot[H]) -> H?
+pub fn CapSession::is_closed(Self) -> Bool
+pub fn CapSession::memory(app_id? : String, platform? : String) -> Self
+pub fn[H] CapSession::mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H]) -> Unit
+pub fn CapSession::mount_by_ns(Self, String) -> @CapMount.AnyMountedCap?
+pub fn CapSession::mount_erased(Self, @CapMount.AnyMountedCap) -> Unit
+pub fn CapSession::mounts(Self) -> Array[@CapMount.AnyMountedCap]
+pub fn CapSession::new(@CapBundle.NativeCapBundle, scope? : SessionScope) -> Self
+pub fn CapSession::poll_tasks(Self) -> Unit
+pub fn CapSession::pump(Self) -> Array[NamespacedCapEvent]
+pub fn CapSession::reload(Self) -> Unit
+pub fn CapSession::scope(Self) -> SessionScope
+pub fn CapSession::step_frame(Self) -> Bool
+pub fn CapSession::subscribe(Self, String, (@json.Json) -> Unit, replay_backlog? : Bool) -> () -> Unit
+pub fn CapSession::take_channel(Self, String) -> Array[@json.Json]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NamespacedCapEvent {
+  ns : String
+  channel : String
+  payload : @json.Json
+}
+
+pub(all) struct PrimaryWindowHooks {
+  window_id : String
+  set_title : (String) -> Unit
+  resize : (Double, Double) -> Unit
+  minimize : () -> Unit
+  toggle_maximize : () -> Unit
+  start_drag : () -> Unit
+  close : () -> Unit
+  configure_chrome : (String) -> Unit
+  dimensions : () -> (Double, Double, Double)
+}
+pub fn PrimaryWindowHooks::noop(window_id? : String) -> Self
+
+pub(all) struct SessionScope {
+  session_id : String
+  app_id : String
+  data_dir : String?
+  fs_root : String?
+  fs_disk : @Fs.FsDiskOps?
+  primary_window : PrimaryWindowHooks?
+  wake : () -> Unit
+  monotonic_nanos : () -> Int64
+}
+pub fn SessionScope::new(session_id? : String, app_id? : String, data_dir? : String, fs_root? : String, fs_disk? : @Fs.FsDiskOps, primary_window? : PrimaryWindowHooks, wake? : () -> Unit, monotonic_nanos? : () -> Int64) -> Self
+pub fn SessionScope::prefix(Self) -> String
+
+// Type aliases
+
+// Traits

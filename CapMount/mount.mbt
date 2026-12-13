@@ -38,6 +38,7 @@ pub(all) struct CapMount[H] {
   table : @CapTable.CapTable[H]
   make_host : () -> H
   pump : ((H) -> Unit)?
+  step_frame : ((H) -> Bool)?
   take_events : (H) -> Array[CapEvent]
   has_pending : (H) -> Bool
   on_reload : ReloadPolicy
@@ -50,6 +51,7 @@ pub fn[H] CapMount::new(
   table : @CapTable.CapTable[H],
   make_host~ : () -> H,
   pump~ : ((H) -> Unit)? = None,
+  step_frame~ : ((H) -> Bool)? = None,
   take_events~ : (H) -> Array[CapEvent] = fn(_) { [] },
   has_pending~ : (H) -> Bool = fn(_) { false },
   on_reload~ : ReloadPolicy = Destroy,
@@ -60,6 +62,7 @@ pub fn[H] CapMount::new(
     table,
     make_host,
     pump,
+    step_frame,
     take_events,
     has_pending,
     on_reload,
@@ -120,6 +123,16 @@ pub fn[H] MountedCap::pump(self : MountedCap[H]) -> Array[CapEvent] {
       (self.mount.take_events)(h)
     }
     None => []
+  }
+}
+
+///|
+/// Advance frame-synchronized host work (when live); returns `true` if another
+/// frame wakeup is needed.
+pub fn[H] MountedCap::step_frame(self : MountedCap[H]) -> Bool {
+  match (self.host, self.mount.step_frame) {
+    (Some(h), Some(sf)) => sf(h)
+    _ => false
   }
 }
 

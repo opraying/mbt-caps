@@ -1,0 +1,156 @@
+///|
+priv struct CounterHost {
+  mut value : Int32
+  pending : Array[(String, Json)]
+}
+
+///|
+test "dual CapSessions isolate shared TrayDriver and HotkeyDriver on close" {
+  let td = @Tray.MemoryTrayDriver::new()
+  let hd = @Hotkeys.MemoryHotkeyDriver::new()
+  let base = @CapBundle.NativeCapBundle::memory()
+  let bundle : @CapBundle.NativeCapBundle = { ..base, tray: td, hotkeys: hd, }
+  let s1 = @CapSession.CapSession::new(bundle)
+  let s2 = @CapSession.CapSession::new(bundle)
+  assert_not_eq(s1.scope().session_id, s2.scope().session_id)
+  assert_true(s1.dispatch("tray", "create", [Str("main")]) is Ok(Bool(true)))
+  assert_true(s2.dispatch("tray", "create", [Str("main")]) is Ok(Bool(true)))
+  assert_eq(td.active_count(), 2)
+  assert_true(
+    s1.dispatch("hotkeys", "register", [Str("k1"), Str("cmdorctrl+k")])
+    is Ok(Str(_)),
+  )
+  assert_true(
+    s2.dispatch("hotkeys", "register", [Str("k1"), Str("alt+f4")]) is Ok(Str(_)),
+  )
+  assert_eq(hd.registered_count(), 2)
+  s1.close()
+  assert_eq(td.active_count(), 1)
+  assert_eq(hd.registered_count(), 1)
+  // s2's tray and hotkey remain intact; s1 rejects further dispatches.
+  assert_true(
+    s1.dispatch("tray", "isSupported", []) is Err({ code: Closed, .. }),
+  )
+  assert_true(
+    s2.dispatch("tray", "setTitle", [Str("main"), Str("Still Alive")])
+    is Ok(Bool(true)),
+  )
+  s2.close()
+  assert_eq(td.active_count(), 0)
+  assert_eq(hd.registered_count(), 0)
+}
+
+///|
+test "CapSession::mount/host/dispatch share one instance plus events, reload, step_frame, and reverse close" {
+  let session = @CapSession.CapSession::memory(app_id="acme.app")
+  let slot : @CapMount.CapSlot[CounterHost] = @CapMount.CapSlot::new(
+    "com.acme.counter",
+  )
+  let close_log : Array[String] = []
+  let active_step = Ref(true)
+  let table : @CapTable.CapTable[CounterHost] = @CapTable.CapTable::new(
+    "com.acme.counter",
+    [
+      @CapTable.OpSpec::new("inc", ret=Int, fn(h, _args) {
+        h.value += 1
+        h.pending.push(("state_ch", Json::number(h.value.to_double())))
+        h.pending.push(("stream_ch", Json::number(h.value.to_double())))
+        h.pending.push(("reload_ch", Json::number(h.value.to_double())))
+        Ok(Int(h.value))
+      }),
+      @CapTable.OpSpec::new("pollStream", ret=Json, hidden=true, fn(h, _args) {
+        let out : Array[Json] = []
+        for item in h.pending {
+          if item.0 == "stream_ch" {
+            out.push(item.1)
+          }
+        }
+        Ok(Str(Json::array(out).stringify()))
+      }),
+    ],
+    events=[
+      @CapTable.EventSpec::new("state_ch", Num, kind=State),
+      @CapTable.EventSpec::new(
+        "stream_ch",
+        Num,
+        kind=Stream,
+        buffer=2,
+        poll_op=Some("pollStream"),
+      ),
+      @CapTable.EventSpec::new(
+        "reload_ch",
+        Num,
+        kind=Stream,
+        survives_reload=true,
+      ),
+    ],
+  )
+  let mount = @CapMount.CapMount::new(
+    table,
+    make_host=fn() { { value: 0, pending: [], } },
+    take_events=fn(h) {
+      let out = h.pending.map(fn(p) -> @CapMount.CapEvent {
+        { channel: p.0, payload: p.1, }
+      })
+      h.pending.clear()
+      out
+    },
+    has_pending=fn(h) { !h.pending.is_empty() },
+    step_frame=Some(fn(_h) { active_step.val }),
+    on_reload=Keep,
+    destroy=fn(_h) { close_log.push("first") },
+  )
+  session.mount(slot, mount)
+  let tail_slot : @CapMount.CapSlot[CounterHost] = @CapMount.CapSlot::new(
+    "com.acme.tail",
+  )
+  session.mount(
+    tail_slot,
+    @CapMount.CapMount::new(
+      @CapTable.CapTable::new("com.acme.tail", []),
+      make_host=fn() { { value: 0, pending: [], } },
+      destroy=fn(_h) { close_log.push("second") },
+      eager=true,
+    ),
+  )
+
+  // Typed host and dynamic dispatch share the same live CounterHost.
+  assert_true(session.dispatch("com.acme.counter", "inc", []) is Ok(Int(1)))
+  assert_true(session.dispatch("com.acme.counter", "inc", []) is Ok(Int(2)))
+  assert_true(session.dispatch("com.acme.counter", "inc", []) is Ok(Int(3)))
+  let host = session.host(slot).unwrap()
+  assert_eq(host.value, 3)
+
+  // Step frame returns true while active.
+  assert_true(session.step_frame())
+  active_step.val = false
+  assert_false(session.step_frame())
+
+  // Pump buffers: State channel keeps latest (3), Stream(buffer=2) keeps [2, 3].
+  assert_true(session.has_pending())
+  let emitted = session.pump()
+  assert_eq(emitted.length(), 9)
+  assert_eq(session.take_channel("state_ch"), [Json::number(3.0)])
+  // Pull op drains buffered stream events + pumps without duplicating.
+  assert_true(
+    session.dispatch("com.acme.counter", "pollStream", []) is Ok(Str("[2,3]")),
+  )
+  assert_eq(session.take_channel("stream_ch"), [])
+
+  // reload_ch has survives_reload=true, so reload() stashes its backlog until next pump/subscribe.
+  // com.acme.tail has on_reload=Destroy, so reload() invokes its destroy once.
+  session.reload()
+  assert_eq(close_log, ["second"])
+  let received : Array[Json] = []
+  let unsub = session.subscribe("reload_ch", fn(p) { received.push(p) })
+  ignore(session.pump())
+  assert_eq(received, [Json::number(1.0), Json::number(2.0), Json::number(3.0)])
+  unsub()
+  unsub()
+
+  // Close runs destroy in reverse mount order and is idempotent.
+  session.close()
+  session.close()
+  assert_true(session.is_closed())
+  assert_eq(close_log, ["second", "second", "first"])
+}
