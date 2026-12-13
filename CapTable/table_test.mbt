@@ -411,6 +411,12 @@ test "to_dts and to_mbt_js_facade handle structured Record/List/Tagged/Ref retur
       @CapTable.OpSpec::new("lastDet", ret=Opt(Ref("Det")), fn(_c, _args) {
         Ok(Undef)
       }),
+      @CapTable.OpSpec::new(
+        "rawEcho",
+        args=[("payload", Ref("RawJson"))],
+        ret=Ref("RawJson"),
+        fn(_c, args) { Ok(Str(@CapTable.arg_json(args, 0).stringify())) },
+      ),
       @CapTable.OpSpec::new("rawInfo", ret=Ref("RawJson"), fn(_c, _args) {
         Ok(Str("{}"))
       }),
@@ -421,12 +427,22 @@ test "to_dts and to_mbt_js_facade handle structured Record/List/Tagged/Ref retur
   assert_true(dts.contains("function summary(): { ok: boolean };"))
   assert_true(dts.contains("function stateEvent(): { kind: \"idle\" };"))
   assert_true(dts.contains("function lastDet(): Det | null;"))
+  assert_true(dts.contains("function rawEcho(payload: string): string;"))
   assert_true(dts.contains("function rawInfo(): string;"))
+  assert_true(
+    @CapTable.TypeDesc::Ref("DetOptAlias").is_opt(types=[
+      @CapTable.NamedType::new("DetOptAlias", Opt(Ref("Det"))),
+    ]),
+  )
+  assert_false(@CapTable.TypeDesc::Ref("Det").is_opt(types=t.types))
 
   let facade = t.to_mbt_js_facade()
   assert_true(
     facade.contains(
       "typeof (__r) === \"string\" ? (__r) : (JSON.stringify(__r) ?? \"null\")",
     ),
+  )
+  assert_true(
+    facade.contains("typeof __op.__raw === \"function\" ? __op.__raw : __op"),
   )
 }

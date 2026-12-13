@@ -262,7 +262,16 @@ pub fn render_mbt_js_facade(
       )
       sb.write_string("  #|     throw new Error(\{err_lit});\n")
       sb.write_string("  #|   }\n")
-      let call_expr = "h[\{op_json}](\{call_args.join(", ")})"
+      let call_expr = if ret_inner.is_structured(types~) || ret_inner is Json {
+        sb.write_string(
+          "  #|   const __op = h[\{op_json}];\n  #|   const __fn = typeof __op.__raw === \"function\" ? __op.__raw : __op;\n",
+        )
+        let call_args_with_this = ["h"]
+        call_args_with_this.append(call_args)
+        "__fn.call(\{call_args_with_this.join(", ")})"
+      } else {
+        "h[\{op_json}](\{call_args.join(", ")})"
+      }
       if ret_inner is Void {
         sb.write_string("  #|   \{call_expr};\n")
       } else if needs_ret_normalize(ret_inner, types) {
@@ -335,7 +344,16 @@ pub fn render_mbt_js_facade(
       )
       sb.write_string("  #|     throw new Error(\{err_lit});\n")
       sb.write_string("  #|   }\n")
-      let call_expr = "h[\{op_json}](\{call_args.join(", ")})"
+      let call_expr = if ret_inner.is_structured(types~) || ret_inner is Json {
+        sb.write_string(
+          "  #|   const __op = h[\{op_json}];\n  #|   const __fn = typeof __op.__raw === \"function\" ? __op.__raw : __op;\n",
+        )
+        let call_args_with_this = ["h"]
+        call_args_with_this.append(call_args)
+        "__fn.call(\{call_args_with_this.join(", ")})"
+      } else {
+        "h[\{op_json}](\{call_args.join(", ")})"
+      }
       if ret_is_opt {
         sb.write_string("  #|   const __r = \{call_expr};\n")
         sb.write_string(

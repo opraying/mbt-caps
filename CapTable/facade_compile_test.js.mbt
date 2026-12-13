@@ -28,6 +28,10 @@ extern "js" fn install_mock_camera_host_js() -> Unit =
   #|       if (kind === 0) return null;
   #|       return kind === 1 ? '{"label":"str"}' : { label: "obj" };
   #|     },
+  #|     losslessRaw: Object.assign(
+  #|       () => JSON.parse('{"track_id":9007199254740993}'),
+  #|       { __raw: () => '{"track_id":9007199254740993}' },
+  #|     ),
   #|     onDetectionEvent(cb) {
   #|       subs.push(cb);
   #|       return () => {};
@@ -167,6 +171,21 @@ pub fn com__acme__camera_ai_get_opt_summary(kind : Int32) -> String? {
 }
 
 ///|
+
+///|
+pub extern "js" fn com__acme__camera_ai_lossless_raw() -> String =
+  #| () => {
+  #|   const h = globalThis.__host && globalThis.__host["com.acme.camera_ai"];
+  #|   if (!h || typeof h["losslessRaw"] !== "function") {
+  #|     throw new Error("capability not mounted: com.acme.camera_ai.losslessRaw");
+  #|   }
+  #|   const __op = h["losslessRaw"];
+  #|   const __fn = typeof __op.__raw === "function" ? __op.__raw : __op;
+  #|   const __r = __fn.call(h);
+  #|   return (typeof (__r) === "string" ? (__r) : (JSON.stringify(__r) ?? "null"));
+  #| }
+
+///|
 test "generated MBT-JS facade compiles under --target js and preserves Bytes/Opt/Int/Event semantics" {
   install_mock_camera_host_js()
   let src = b"\x01\x02\x03"
@@ -205,5 +224,10 @@ test "generated MBT-JS facade compiles under --target js and preserves Bytes/Opt
   assert_eq(
     com__acme__camera_ai_get_opt_summary(2),
     Some("{\"label\":\"obj\"}"),
+  )
+  // Preferring __raw bypasses parseRet and preserves 64-bit integer precision!
+  assert_eq(
+    com__acme__camera_ai_lossless_raw(),
+    "{\"track_id\":9007199254740993}",
   )
 }

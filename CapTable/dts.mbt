@@ -64,7 +64,7 @@ fn ts_type(
       .join(" | ")
     Ref(name) =>
       match pos {
-        Ret =>
+        Arg | Ret =>
           match resolve(Ref(name), types) {
             Ok(Json) => "string"
             Ok(_) => name

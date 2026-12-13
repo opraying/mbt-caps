@@ -107,6 +107,7 @@ pub(all) enum TypeDesc {
   Json
 }
 pub fn TypeDesc::check_json(Self, @json.Json, types? : ArrayView[NamedType], at? : String) -> Result[Unit, String]
+pub fn TypeDesc::is_opt(Self, types? : ArrayView[NamedType]) -> Bool
 pub fn TypeDesc::is_structured(Self, types? : ArrayView[NamedType]) -> Bool
 pub fn TypeDesc::label(Self) -> String
 

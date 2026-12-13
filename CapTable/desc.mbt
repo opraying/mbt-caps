@@ -249,6 +249,15 @@ pub fn TypeDesc::is_structured(
 }
 
 ///|
+/// Whether this type resolves to `Opt(_)`.
+pub fn TypeDesc::is_opt(
+  self : TypeDesc,
+  types~ : ArrayView[NamedType] = [],
+) -> Bool {
+  resolve(self, types) is Ok(Opt(_))
+}
+
+///|
 fn is_int32(n : Double) -> Bool {
   n == n.floor() && n >= -2147483648.0 && n <= 2147483647.0
 }
