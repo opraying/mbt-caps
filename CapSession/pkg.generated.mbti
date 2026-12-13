@@ -49,6 +49,10 @@ pub fn CapSession::step_frame(Self) -> Bool
 pub fn CapSession::subscribe(Self, String, (@json.Json) -> Unit, replay_backlog? : Bool) -> () -> Unit
 pub fn CapSession::take_channel(Self, String) -> Array[@json.Json]
 pub fn CapSession::take_ns_channel(Self, String, String) -> Array[@json.Json]
+pub fn CapSession::to_host_caps_dts(Self, header? : String) -> String
+pub fn CapSession::to_mbt_js_facades(Self) -> Array[(String, String)]
+pub fn[H] CapSession::try_mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H], replace? : Bool) -> Result[Unit, String]
+pub fn CapSession::try_mount_erased(Self, @CapMount.AnyMountedCap, replace? : Bool) -> Result[Unit, String]
 pub fn CapSession::wake(Self) -> Unit
 
 #derive(Eq, @debug.Debug)

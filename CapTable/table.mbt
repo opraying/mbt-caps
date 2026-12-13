@@ -85,11 +85,52 @@ pub fn EventSpec::helper_name(self : EventSpec) -> String {
 }
 
 ///|
+fn is_ascii_alpha_or_underscore(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+///|
+fn is_ascii_alnum_or_underscore(c : Char) -> Bool {
+  is_ascii_alpha_or_underscore(c) || (c >= '0' && c <= '9')
+}
+
+///|
+/// Validate a capability namespace (`"tray"` or reverse-DNS `"com.acme.camera_ai"`):
+/// non-empty, dot-separated identifier segments `[A-Za-z_][A-Za-z0-9_]*`.
+pub fn validate_cap_ns(ns : String) -> Result[Unit, String] {
+  if ns.is_empty() {
+    return Err("capability namespace must not be empty")
+  }
+  for seg in ns.split(".") {
+    if seg.is_empty() {
+      return Err("invalid capability namespace '\{ns}': empty segment")
+    }
+    let mut first = true
+    for c in seg {
+      if first {
+        if !is_ascii_alpha_or_underscore(c) {
+          return Err(
+            "invalid capability namespace '\{ns}': segment '\{seg}' must start with ASCII letter or '_'",
+          )
+        }
+        first = false
+      } else if !is_ascii_alnum_or_underscore(c) {
+        return Err(
+          "invalid capability namespace '\{ns}': segment '\{seg}' contains unsupported character '\{c}'",
+        )
+      }
+    }
+  }
+  Ok(())
+}
+
+///|
 /// Declarative description of one capability namespace: its ops, events and
 /// named types. Engines mount it generically; `to_dts` derives the guest
 /// TypeScript declaration from the same data.
 pub(all) struct CapTable[H] {
   ns : String
+  version : String
   doc : String
   types : Array[NamedType]
   ops : Array[OpSpec[H]]
@@ -103,8 +144,9 @@ pub fn[H] CapTable::new(
   events~ : Array[EventSpec] = [],
   types~ : Array[NamedType] = [],
   doc~ : String = "",
+  version~ : String = "0.1.0",
 ) -> CapTable[H] {
-  { ns, doc, types, ops, events, }
+  { ns, version, doc, types, ops, events, }
 }
 
 ///|

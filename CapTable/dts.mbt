@@ -174,36 +174,70 @@ fn payload_type_name(ev : EventSpec) -> String {
 }
 
 ///|
-/// TypeScript declaration of the namespace: named types, one function per
-/// op (hidden ops excluded) and one `on<Channel>Event(cb)` subscription
-/// helper per event channel, returning its unsubscribe function.
-pub fn[H] CapTable::to_dts(self : CapTable[H]) -> String {
+/// Valid TypeScript namespace identifier for `ns`: simple names stay verbatim,
+/// dotted reverse-DNS namespaces replace `.` with `_`.
+pub fn ts_namespace_ident(ns : String) -> String {
+  if !ns.contains(".") {
+    return ns
+  }
+  let sb = StringBuilder()
+  for c in ns {
+    sb.write_char(if c == '.' { '_' } else { c })
+  }
+  sb.to_string()
+}
+
+///|
+/// Property key for `HostCaps` (`tray` vs `"com.acme.camera_ai"`).
+pub fn ts_host_prop_key(ns : String) -> String {
+  if ns.contains(".") {
+    Json::string(ns).stringify()
+  } else {
+    ns
+  }
+}
+
+///|
+/// Render the TypeScript declaration of one capability namespace from metadata.
+pub fn render_namespace_dts(
+  ns : String,
+  doc : String,
+  types : Array[NamedType],
+  ops : Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)],
+  events : Array[EventSpec],
+) -> String {
   let sb = StringBuilder()
   sb.write_string(
-    "// Generated from the `\{self.ns}` CapTable (opraying/caps). Do not edit.\n\n",
+    "// Generated from the `\{ns}` CapTable (opraying/caps). Do not edit.\n\n",
   )
-  write_doc(sb, "", self.doc)
-  sb.write_string("export declare namespace \{self.ns} {\n")
-  for nt in self.types {
+  if ns.contains(".") {
+    sb.write_string(
+      "// Bound at runtime as globalThis.__host[\{Json::string(ns).stringify()}]\n",
+    )
+  }
+  write_doc(sb, "", doc)
+  sb.write_string("export declare namespace \{ts_namespace_ident(ns)} {\n")
+  for nt in types {
     write_named(sb, nt, "  ")
     sb.write_string("\n")
   }
-  for op in self.ops {
-    if op.hidden {
+  for op in ops {
+    let (name, args, ret, op_doc, hidden) = op
+    if hidden {
       continue
     }
-    write_doc(sb, "  ", op.doc)
+    write_doc(sb, "  ", op_doc)
     sb.write_string(
-      "  function \{op.name}(\{ts_params(op.args)}): \{ts_type(op.ret, Ret, "  ")};\n",
+      "  function \{name}(\{ts_params(args)}): \{ts_type(ret, Ret, "  ")};\n",
     )
   }
-  for ev in self.events {
-    let doc = if ev.doc == "" {
+  for ev in events {
+    let ev_doc = if ev.doc == "" {
       "Subscribe to `\{ev.channel}` events; returns the unsubscribe function."
     } else {
       ev.doc + " Returns the unsubscribe function."
     }
-    write_doc(sb, "  ", doc)
+    write_doc(sb, "  ", ev_doc)
     let payload = payload_type_name(ev)
     sb.write_string(
       "  function \{ev.helper_name()}(cb: (event: \{payload}) => void): () => void;\n",
@@ -211,4 +245,15 @@ pub fn[H] CapTable::to_dts(self : CapTable[H]) -> String {
   }
   sb.write_string("}\n")
   sb.to_string()
+}
+
+///|
+/// TypeScript declaration of the namespace: named types, one function per
+/// op (hidden ops excluded) and one `on<Channel>Event(cb)` subscription
+/// helper per event channel, returning its unsubscribe function.
+pub fn[H] CapTable::to_dts(self : CapTable[H]) -> String {
+  let op_meta = self.ops.map(fn(op) {
+    (op.name, op.args, op.ret, op.doc, op.hidden)
+  })
+  render_namespace_dts(self.ns, self.doc, self.types, op_meta, self.events)
 }

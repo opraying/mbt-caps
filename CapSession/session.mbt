@@ -221,6 +221,40 @@ pub fn[H] CapSession::mount(
 }
 
 ///|
+/// Validate namespace format (`validate_cap_ns`), reject duplicate namespaces
+/// unless `replace=true`, and mount `cap_mount` under `slot`.
+pub fn[H] CapSession::try_mount(
+  self : CapSession,
+  slot : @CapMount.CapSlot[H],
+  cap_mount : @CapMount.CapMount[H],
+  replace~ : Bool = false,
+) -> Result[Unit, String] {
+  self.try_mount_erased(cap_mount.erase(slot~), replace~)
+}
+
+///|
+/// Validate namespace format (`validate_cap_ns`), reject duplicate namespaces
+/// unless `replace=true`, and mount `cap`.
+pub fn CapSession::try_mount_erased(
+  self : CapSession,
+  cap : @CapMount.AnyMountedCap,
+  replace~ : Bool = false,
+) -> Result[Unit, String] {
+  if self.closed {
+    return Err("session is closed")
+  }
+  match @CapTable.validate_cap_ns(cap.ns) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
+  if !replace && self.mounts_by_ns.contains(cap.ns) {
+    return Err("capability already registered: \{cap.ns}")
+  }
+  self.mount_erased(cap)
+  Ok(())
+}
+
+///|
 /// Mount or replace an already type-erased capability mount.
 pub fn CapSession::mount_erased(
   self : CapSession,
@@ -633,4 +667,23 @@ pub fn CapSession::scope(self : CapSession) -> SessionScope {
 ///|
 pub fn CapSession::is_closed(self : CapSession) -> Bool {
   self.closed
+}
+
+///|
+/// Render TypeScript declarations (`HostCaps` + namespaces) for all mounted
+/// capabilities in deterministic mount order.
+pub fn CapSession::to_host_caps_dts(
+  self : CapSession,
+  header? : String,
+) -> String {
+  @CapMount.render_host_caps_dts(self.mounts(), header?)
+}
+
+///|
+/// Render `(ns, source)` MoonBit `--target js` guest facades for all mounted
+/// capabilities in deterministic mount order.
+pub fn CapSession::to_mbt_js_facades(
+  self : CapSession,
+) -> Array[(String, String)] {
+  self.mounts().map(fn(m) { (m.ns, m.to_mbt_js_facade()) })
 }

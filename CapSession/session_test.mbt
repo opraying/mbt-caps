@@ -291,3 +291,47 @@ test "CapSession namespaces backlogs per mount and respects stash_reload_event d
   unsub()
   session.close()
 }
+
+///|
+test "CapSession::try_mount validates namespaces, enforces fail-fast duplicates, and exports dts/facades" {
+  let session = @CapSession.CapSession::memory()
+  let bad_slot : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new("bad-ns")
+  let bad_table : @CapTable.CapTable[Unit] = @CapTable.CapTable::new("bad-ns", [])
+  assert_true(
+    session.try_mount(
+      bad_slot,
+      @CapMount.CapMount::new(bad_table, make_host=fn() { () }),
+    )
+    is Err(_),
+  )
+
+  let ok_slot : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new(
+    "com.acme.probe",
+  )
+  let ok_table : @CapTable.CapTable[Unit] = @CapTable.CapTable::new(
+    "com.acme.probe",
+    [@CapTable.OpSpec::new("version", ret=Str, fn(_, _) { Ok(Str("v1")) })],
+  )
+  let ok_mount = @CapMount.CapMount::new(ok_table, make_host=fn() { () })
+  assert_true(session.try_mount(ok_slot, ok_mount) is Ok(_))
+  // Second non-replace mount fails fast.
+  assert_true(session.try_mount(ok_slot, ok_mount) is Err(_))
+  // Replace=true succeeds.
+  assert_true(session.try_mount(ok_slot, ok_mount, replace=true) is Ok(_))
+
+  let dts = session.to_host_caps_dts()
+  assert_true(dts.contains("export declare namespace tray {"))
+  assert_true(
+    dts.contains("\"com.acme.probe\"?: typeof com_acme_probe | undefined;"),
+  )
+  let facades = session.to_mbt_js_facades()
+  assert_true(
+    facades
+    .iter()
+    .any(fn(pair) {
+      pair.0 == "com.acme.probe" &&
+      pair.1.contains("com_acme_probe_version() -> String")
+    }),
+  )
+  session.close()
+}

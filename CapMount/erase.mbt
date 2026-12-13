@@ -69,6 +69,7 @@ pub(all) struct CapOpMeta {
 /// so one `MountedCap[H]` instance serves typed native lookups and dynamic dispatch.
 pub struct AnyMountedCap {
   ns : String
+  version : String
   doc : String
   types : Array[@CapTable.NamedType]
   ops : Array[CapOpMeta]
@@ -136,6 +137,7 @@ fn[H] build_any_mounted(
   })
   {
     ns: t.ns,
+    version: t.version,
     doc: t.doc,
     types: t.types,
     ops,
@@ -185,4 +187,75 @@ pub fn[H] CapMount::erase(
     Some(s) => inst.erase(s)
     None => inst.erase_untyped()
   }
+}
+
+///|
+/// Render the TypeScript `.d.ts` declaration block for this mounted capability.
+pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
+  let op_meta = self.ops.map(fn(op) {
+    (op.name, op.args, op.ret, op.doc, op.hidden)
+  })
+  @CapTable.render_namespace_dts(
+    self.ns,
+    self.doc,
+    self.types,
+    op_meta,
+    self.events,
+  )
+}
+
+///|
+/// Render a MoonBit `--target js` guest facade for this mounted capability.
+pub fn AnyMountedCap::to_mbt_js_facade(self : AnyMountedCap) -> String {
+  let op_meta = self.ops.map(fn(op) {
+    (op.name, op.args, op.ret, op.doc, op.hidden)
+  })
+  @CapTable.render_mbt_js_facade(self.ns, self.doc, op_meta, self.events)
+}
+
+///|
+/// Render a complete `host-caps.d.ts` file (namespaces + `HostCaps` + `globalThis.__host`)
+/// from any set of mounted capabilities.
+pub fn render_host_caps_dts(
+  mounts : ArrayView[AnyMountedCap],
+  header? : String,
+) -> String {
+  let sb = StringBuilder()
+  match header {
+    Some(h) => sb.write_string(h)
+    None =>
+      sb.write_string(
+        (
+          #|// Generated from opraying/caps CapTables. Do not edit.
+          #|
+        ),
+      )
+  }
+  for m in mounts {
+    sb.write_string("\n")
+    sb.write_string(m.to_dts())
+  }
+  sb.write_string(
+    "\n/** The `__host` namespaces generated from CapTables; absent when the host does not serve one. */\n",
+  )
+  sb.write_string("export interface HostCaps {\n")
+  for m in mounts {
+    let key = @CapTable.ts_host_prop_key(m.ns)
+    let ident = @CapTable.ts_namespace_ident(m.ns)
+    sb.write_string("  \{key}?: typeof \{ident} | undefined;\n")
+  }
+  sb.write_string("}\n")
+  sb.write_string(
+    (
+      #|
+      #|/** `globalThis.__host`: the generated namespaces plus the other engine slots (untyped). */
+      #|export type HostSlots = HostCaps & { readonly [ns: string]: unknown };
+      #|
+      #|declare global {
+      #|  var __host: HostSlots | undefined;
+      #|}
+      #|
+    ),
+  )
+  sb.to_string()
 }

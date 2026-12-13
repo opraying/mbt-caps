@@ -284,3 +284,88 @@ test "is_structured follows refs and options" {
   assert_true(@CapTable.TypeDesc::Opt(Ref("Step")).is_structured(types=t.types))
   assert_false(@CapTable.TypeDesc::Json.is_structured())
 }
+
+///|
+test "validate_cap_ns accepts valid names and rejects malformed namespaces" {
+  assert_true(@CapTable.validate_cap_ns("tray") is Ok(_))
+  assert_true(@CapTable.validate_cap_ns("appLinks") is Ok(_))
+  assert_true(@CapTable.validate_cap_ns("com.acme.camera_ai") is Ok(_))
+  assert_true(@CapTable.validate_cap_ns("_internal.v2") is Ok(_))
+  assert_true(@CapTable.validate_cap_ns("") is Err(_))
+  assert_true(@CapTable.validate_cap_ns(".leading") is Err(_))
+  assert_true(@CapTable.validate_cap_ns("trailing.") is Err(_))
+  assert_true(@CapTable.validate_cap_ns("com..acme") is Err(_))
+  assert_true(@CapTable.validate_cap_ns("com.123bad") is Err(_))
+  assert_true(@CapTable.validate_cap_ns("com.acme-bad") is Err(_))
+  assert_true(@CapTable.validate_cap_ns("com acme") is Err(_))
+}
+
+///|
+test "dotted reverse-DNS CapTable generates valid TS namespace and MBT-JS facade" {
+  let camera_table : @CapTable.CapTable[Counter] = @CapTable.CapTable::new(
+    "com.acme.camera_ai",
+    version="1.2.0",
+    doc="Third-party AI camera capability.",
+    [
+      @CapTable.OpSpec::new(
+        "detectFrame",
+        args=[("frame", Bytes), ("type", Opt(Str))],
+        ret=Opt(Str),
+        fn(_c, _args) { Ok(Str("{\"ok\":true}")) },
+      ),
+      @CapTable.OpSpec::new("reset", ret=Void, fn(_c, _args) { Ok(Void) }),
+      @CapTable.OpSpec::new("legacyPoll", hidden=true, ret=Str, fn(_c, _args) {
+        Ok(Str("[]"))
+      }),
+    ],
+    events=[
+      @CapTable.EventSpec::new(
+        "detection",
+        Record([@CapTable.Field::new("score", Num)]),
+        survives_reload=true,
+      ),
+    ],
+  )
+  assert_eq(camera_table.version, "1.2.0")
+  let dts = camera_table.to_dts()
+  assert_true(
+    dts.contains(
+      "// Bound at runtime as globalThis.__host[\"com.acme.camera_ai\"]",
+    ),
+  )
+  assert_true(dts.contains("export declare namespace com_acme_camera_ai {"))
+  assert_true(
+    dts.contains(
+      "function detectFrame(frame: ArrayBufferView | ArrayBuffer, type?: string): string | null;",
+    ),
+  )
+  assert_true(
+    dts.contains(
+      "function onDetectionEvent(cb: (event: { score: number }) => void): () => void;",
+    ),
+  )
+  assert_false(dts.contains("legacyPoll"))
+
+  let facade = camera_table.to_mbt_js_facade()
+  assert_true(
+    facade.contains("priv extern \"js\" fn js_com_acme_camera_ai_detect_frame("),
+  )
+  assert_true(
+    facade.contains(
+      "pub fn com_acme_camera_ai_detect_frame(frame : Bytes, type_ : String?) -> String?",
+    ),
+  )
+  assert_true(facade.contains("globalThis.__host[\"com.acme.camera_ai\"]"))
+  assert_true(
+    facade.contains("capability not mounted: com.acme.camera_ai.detectFrame"),
+  )
+  assert_true(
+    facade.contains("pub extern \"js\" fn com_acme_camera_ai_reset() -> Unit"),
+  )
+  assert_true(
+    facade.contains(
+      "pub extern \"js\" fn com_acme_camera_ai_on_detection_event(cb : (String) -> Unit) -> () -> Unit",
+    ),
+  )
+  assert_false(facade.contains("legacyPoll"))
+}

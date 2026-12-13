@@ -9,12 +9,14 @@ import {
 }
 
 // Values
+pub fn render_host_caps_dts(ArrayView[AnyMountedCap], header? : String) -> String
 
 // Errors
 
 // Types and methods
 pub struct AnyMountedCap {
   ns : String
+  version : String
   doc : String
   types : Array[@CapTable.NamedType]
   ops : Array[CapOpMeta]
@@ -35,6 +37,8 @@ pub struct AnyMountedCap {
 pub fn AnyMountedCap::event(Self, String) -> @CapTable.EventSpec?
 pub fn[H] AnyMountedCap::host(Self, CapSlot[H]) -> H?
 pub fn AnyMountedCap::op_names(Self) -> Array[String]
+pub fn AnyMountedCap::to_dts(Self) -> String
+pub fn AnyMountedCap::to_mbt_js_facade(Self) -> String
 
 pub struct CapDyn {
   // private fields

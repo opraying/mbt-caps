@@ -111,3 +111,29 @@ test "CapMount::step_frame, CapSlot pack/unpack, and AnyMountedCap erasure share
   (erased.close)()
   assert_eq(c.open, 0)
 }
+
+///|
+test "AnyMountedCap::to_dts, to_mbt_js_facade, and render_host_caps_dts support dotted namespaces" {
+  let table : @CapTable.CapTable[Unit] = @CapTable.CapTable::new(
+    "com.acme.vision",
+    version="0.9.0",
+    [@CapTable.OpSpec::new("ping", ret=Bool, fn(_, _) { Ok(Bool(true)) })],
+  )
+  let erased = @CapMount.CapMount::new(table, make_host=fn() { () }).erase()
+  assert_eq(erased.version, "0.9.0")
+  assert_true(
+    erased.to_dts().contains("export declare namespace com_acme_vision {"),
+  )
+  assert_true(
+    erased
+    .to_mbt_js_facade()
+    .contains("pub extern \"js\" fn com_acme_vision_ping() -> Bool"),
+  )
+  let bundle_dts = @CapMount.render_host_caps_dts([erased])
+  assert_true(bundle_dts.contains("export interface HostCaps {"))
+  assert_true(
+    bundle_dts.contains(
+      "\"com.acme.vision\"?: typeof com_acme_vision | undefined;",
+    ),
+  )
+}

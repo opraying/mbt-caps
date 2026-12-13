@@ -14,11 +14,22 @@ pub fn arg_json(ArrayView[@HostValue.HostArg], Int32) -> @json.Json
 
 pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
 
+pub fn render_mbt_js_facade(String, String, Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec]) -> String
+
+pub fn render_namespace_dts(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec]) -> String
+
+pub fn ts_host_prop_key(String) -> String
+
+pub fn ts_namespace_ident(String) -> String
+
+pub fn validate_cap_ns(String) -> Result[Unit, String]
+
 // Errors
 
 // Types and methods
 pub(all) struct CapTable[H] {
   ns : String
+  version : String
   doc : String
   types : Array[NamedType]
   ops : Array[OpSpec[H]]
@@ -30,8 +41,9 @@ pub fn[H] CapTable::dispatch(Self[H], H, String, Array[@HostValue.HostArg]) -> R
 pub fn[H] CapTable::event(Self[H], String) -> EventSpec?
 pub fn[H] CapTable::find(Self[H], String) -> OpSpec[H]?
 pub fn[H] CapTable::names(Self[H]) -> Array[String]
-pub fn[H] CapTable::new(String, Array[OpSpec[H]], events? : Array[EventSpec], types? : Array[NamedType], doc? : String) -> Self[H]
+pub fn[H] CapTable::new(String, Array[OpSpec[H]], events? : Array[EventSpec], types? : Array[NamedType], doc? : String, version? : String) -> Self[H]
 pub fn[H] CapTable::to_dts(Self[H]) -> String
+pub fn[H] CapTable::to_mbt_js_facade(Self[H]) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum EventKind {
