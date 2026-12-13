@@ -157,7 +157,7 @@ fn mbt_default_expr(ty : TypeDesc) -> String {
 
 ///|
 fn js_copy_bytes_expr(expr : String) -> String {
-  "(\{expr} instanceof Uint8Array ? new Uint8Array(\{expr}) : ArrayBuffer.isView(\{expr}) ? new Uint8Array(\{expr}.buffer.slice(\{expr}.byteOffset, \{expr}.byteOffset + \{expr}.byteLength)) : \{expr} instanceof ArrayBuffer ? new Uint8Array(\{expr}.slice(0)) : new Uint8Array(0))"
+  "(\{expr} instanceof Uint8Array ? ((\{expr}.byteOffset === 0 && \{expr}.byteLength === \{expr}.buffer.byteLength) ? \{expr} : new Uint8Array(\{expr})) : ArrayBuffer.isView(\{expr}) ? new Uint8Array(\{expr}.buffer.slice(\{expr}.byteOffset, \{expr}.byteOffset + \{expr}.byteLength)) : \{expr} instanceof ArrayBuffer ? new Uint8Array(\{expr}.slice(0)) : new Uint8Array(0))"
 }
 
 ///|
@@ -211,6 +211,7 @@ pub fn render_mbt_js_facade(
   types : Array[NamedType],
   ops : Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)],
   events : Array[EventSpec],
+  zero_copy_input_bytes~ : Bool = false,
 ) -> String {
   let prefix = mbt_ns_prefix(ns)
   let ns_json = Json::string(ns).stringify()
@@ -244,7 +245,13 @@ pub fn render_mbt_js_facade(
         let jp = "__p\{i}"
         js_params.push(jp)
         if arg_ty is Bytes {
-          call_args.push("new Uint8Array(\{jp})")
+          call_args.push(
+            if zero_copy_input_bytes {
+              jp
+            } else {
+              "new Uint8Array(\{jp})"
+            },
+          )
         } else {
           call_args.push(jp)
         }
@@ -304,7 +311,13 @@ pub fn render_mbt_js_facade(
           js_params.push(jp_ok)
           js_params.push(jp_v)
           if inner_ty is Bytes {
-            call_args.push("\{jp_ok} ? new Uint8Array(\{jp_v}) : undefined")
+            call_args.push(
+              if zero_copy_input_bytes {
+                "\{jp_ok} ? \{jp_v} : undefined"
+              } else {
+                "\{jp_ok} ? new Uint8Array(\{jp_v}) : undefined"
+              },
+            )
           } else {
             call_args.push("\{jp_ok} ? \{jp_v} : undefined")
           }
@@ -316,7 +329,13 @@ pub fn render_mbt_js_facade(
           let jp = "__p\{i}"
           js_params.push(jp)
           if inner_ty is Bytes {
-            call_args.push("new Uint8Array(\{jp})")
+            call_args.push(
+              if zero_copy_input_bytes {
+                jp
+              } else {
+                "new Uint8Array(\{jp})"
+              },
+            )
           } else {
             call_args.push(jp)
           }
@@ -422,15 +441,57 @@ pub fn render_mbt_js_facade(
     sb.write_string("  #|     cb(__s === undefined ? \"null\" : __s);\n")
     sb.write_string("  #|   });\n")
     sb.write_string("  #| }\n")
+    let batch_fn_name = unique_ident(
+      "\{prefix}_on_\{mbt_snake_case(ev.channel)}_batch",
+      used_fns,
+    )
+    sb.write_string("\n///|\n")
+    write_mbt_doc(
+      sb,
+      "Subscribe to raw JSON-array batches of `\{ev.channel}` (zero JS JSON.parse round-trip via `__rawBatch` when hosted on Hermes).",
+    )
+    sb.write_string(
+      "pub extern \"js\" fn \{batch_fn_name}(cb : (String) -> Unit) -> () -> Unit =\n",
+    )
+    sb.write_string("  #| (cb) => {\n")
+    sb.write_string(
+      "  #|   const h = globalThis.__host && globalThis.__host[\{ns_json}];\n",
+    )
+    sb.write_string(
+      "  #|   if (!h || typeof h[\{helper_json}] !== \"function\") {\n",
+    )
+    sb.write_string("  #|     throw new Error(\{err_lit});\n")
+    sb.write_string("  #|   }\n")
+    sb.write_string("  #|   const __fn = h[\{helper_json}];\n")
+    sb.write_string(
+      "  #|   if (typeof __fn.__rawBatch === \"function\") return __fn.__rawBatch(cb);\n",
+    )
+    sb.write_string("  #|   return __fn((ev) => {\n")
+    sb.write_string("  #|     const __s = JSON.stringify(ev);\n")
+    sb.write_string(
+      "  #|     cb(\"[\" + (__s === undefined ? \"null\" : __s) + \"]\");\n",
+    )
+    sb.write_string("  #|   });\n")
+    sb.write_string("  #| }\n")
   }
   sb.to_string()
 }
 
 ///|
 /// Generate a MoonBit `--target js` guest facade for this capability table.
-pub fn[H] CapTable::to_mbt_js_facade(self : CapTable[H]) -> String {
+pub fn[H] CapTable::to_mbt_js_facade(
+  self : CapTable[H],
+  zero_copy_input_bytes~ : Bool = false,
+) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
-  render_mbt_js_facade(self.ns, self.doc, self.types, op_meta, self.events)
+  render_mbt_js_facade(
+    self.ns,
+    self.doc,
+    self.types,
+    op_meta,
+    self.events,
+    zero_copy_input_bytes~,
+  )
 }

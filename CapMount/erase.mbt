@@ -82,6 +82,10 @@ pub struct AnyMountedCap {
     @HostValue.HostRet,
     @HostValue.HostError,
   ]
+  dispatch_ordinal : (Int32, Array[@HostValue.HostArg]) -> Result[
+    @HostValue.HostRet,
+    @HostValue.HostError,
+  ]
   pump : () -> Array[CapEvent]
   take_events : () -> Array[CapEvent]
   step_frame : () -> Bool
@@ -147,6 +151,7 @@ fn[H] build_any_mounted(
     is_live: fn() { cap.is_live() },
     ensure_live: fn() { ignore(cap.host()) },
     dispatch: fn(op, args) { cap.dispatch(op, args) },
+    dispatch_ordinal: fn(ord, args) { cap.dispatch_ordinal(ord, args) },
     pump: fn() { cap.pump() },
     take_events: fn() { cap.take_events() },
     step_frame: fn() { cap.step_frame() },
@@ -206,7 +211,10 @@ pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
 
 ///|
 /// Render a MoonBit `--target js` guest facade for this mounted capability.
-pub fn AnyMountedCap::to_mbt_js_facade(self : AnyMountedCap) -> String {
+pub fn AnyMountedCap::to_mbt_js_facade(
+  self : AnyMountedCap,
+  zero_copy_input_bytes~ : Bool = false,
+) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
@@ -216,6 +224,7 @@ pub fn AnyMountedCap::to_mbt_js_facade(self : AnyMountedCap) -> String {
     self.types,
     op_meta,
     self.events,
+    zero_copy_input_bytes~,
   )
 }
 

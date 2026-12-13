@@ -417,3 +417,33 @@ test "CapSession::try_mount validates namespaces, enforces fail-fast duplicates,
   unsub_late()
   session.close()
 }
+
+///|
+test "CapSession mount_defaults=false creates an empty session without privilege for tray/hotkeys/appLinks and supports dispatch_ordinal" {
+  let clean = @CapSession.CapSession::memory(mount_defaults=false)
+  assert_eq(clean.mounts().length(), 0)
+  assert_eq(clean.has_bare_event_channel("tray"), None)
+  let custom_slot : @CapMount.CapSlot[Ref[Int32]] = @CapMount.CapSlot::new(
+    "tray",
+  )
+  let custom_table : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
+    "tray",
+    [
+      @CapTable.OpSpec::new("ping", ret=Str, fn(_, _) { Ok(Str("custom-tray")) }),
+    ],
+    events=[@CapTable.EventSpec::new("tray", Str)],
+  )
+  assert_true(
+    clean.try_mount(
+      custom_slot,
+      @CapMount.CapMount::new(custom_table, make_host=fn() { { val: 0, } }),
+    )
+    is Ok(_),
+  )
+  assert_eq(clean.has_bare_event_channel("tray"), Some("tray"))
+  assert_eq(clean.dispatch_ordinal("tray", 0, []), Ok(Str("custom-tray")))
+  assert_true(
+    clean.dispatch_ordinal("tray", 99, []) is Err({ code: UnsupportedOp, .. }),
+  )
+  clean.close()
+}

@@ -166,6 +166,17 @@ pub fn[H] CapTable::find(self : CapTable[H], op : String) -> OpSpec[H]? {
 }
 
 ///|
+/// Return the zero-based table ordinal for op `op`, or `None` when absent.
+pub fn[H] CapTable::op_index(self : CapTable[H], op : String) -> Int32? {
+  for i = 0; i < self.ops.length(); i = i + 1 {
+    if self.ops[i].name == op {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
 pub fn[H] CapTable::event(self : CapTable[H], channel : String) -> EventSpec? {
   for ev in self.events {
     if ev.channel == channel {
@@ -191,6 +202,21 @@ pub fn[H] CapTable::check_args(
 }
 
 ///|
+/// Validate `args` and invoke `op` using an explicit helper shared with `dispatch_ordinal`.
+fn[H] dispatch_spec(
+  ns : String,
+  spec : OpSpec[H],
+  host : H,
+  args : Array[@HostValue.HostArg],
+  types : Array[NamedType],
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  match check_op_args(ns, spec.name, spec.args, args, types) {
+    Ok(checked) => (spec.handler)(host, checked)
+    Err(e) => Err(e)
+  }
+}
+
+///|
 /// Validate the arguments, then run the op's handler. An unknown op is
 /// `unsupported_op`; bad arity or types are `bad_args`.
 pub fn[H] CapTable::dispatch(
@@ -200,13 +226,23 @@ pub fn[H] CapTable::dispatch(
   args : Array[@HostValue.HostArg],
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
   match self.find(op) {
-    Some(spec) =>
-      match check_op_args(self.ns, spec.name, spec.args, args, self.types) {
-        Ok(checked) => (spec.handler)(host, checked)
-        Err(e) => Err(e)
-      }
+    Some(spec) => dispatch_spec(self.ns, spec, host, args, self.types)
     None => Err(@HostValue.HostError::unsupported_op("\{self.ns}.\{op}"))
   }
+}
+
+///|
+/// O(1) ordinal-indexed dispatch into `self.ops[ord]`, avoiding linear op-name search.
+pub fn[H] CapTable::dispatch_ordinal(
+  self : CapTable[H],
+  host : H,
+  ord : Int32,
+  args : Array[@HostValue.HostArg],
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  if ord < 0 || ord >= self.ops.length() {
+    return Err(@HostValue.HostError::unsupported_op("\{self.ns}.#\{ord}"))
+  }
+  dispatch_spec(self.ns, self.ops[ord], host, args, self.types)
 }
 
 ///|
@@ -237,6 +273,9 @@ fn check_op_args(
         "\{ns}.\{op}: expects at most \{n} argument(s), got \{args.length()}",
       ),
     )
+  }
+  if n == 0 && args.is_empty() {
+    return Ok(args)
   }
   let out : Array[@HostValue.HostArg] = []
   for i, param in params {

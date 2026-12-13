@@ -32,10 +32,21 @@ extern "js" fn install_mock_camera_host_js() -> Unit =
   #|       () => JSON.parse('{"track_id":9007199254740993}'),
   #|       { __raw: () => '{"track_id":9007199254740993}' },
   #|     ),
-  #|     onDetectionEvent(cb) {
-  #|       subs.push(cb);
-  #|       return () => {};
-  #|     },
+  #|     onDetectionEvent: Object.assign(
+  #|       (cb) => {
+  #|         subs.push(cb);
+  #|         return () => {};
+  #|       },
+  #|       {
+  #|         __rawBatch(cb) {
+  #|           subs.push((ev) => {
+  #|             if (typeof ev === "string" && ev.startsWith("[")) cb(ev);
+  #|             else cb(JSON.stringify([ev]));
+  #|           });
+  #|           return () => {};
+  #|         },
+  #|       },
+  #|     ),
   #|     __fireDetection(ev) {
   #|       for (const cb of subs) cb(ev);
   #|     },
@@ -112,8 +123,25 @@ pub extern "js" fn com__acme__camera_ai_echo_raw(data : Bytes) -> Bytes =
   #|     throw new Error("capability not mounted: com.acme.camera_ai.echoRaw");
   #|   }
   #|   const __r = h["echoRaw"](new Uint8Array(__p0));
-  #|   return (__r instanceof Uint8Array ? new Uint8Array(__r) : ArrayBuffer.isView(__r) ? new Uint8Array(__r.buffer.slice(__r.byteOffset, __r.byteOffset + __r.byteLength)) : __r instanceof ArrayBuffer ? new Uint8Array(__r.slice(0)) : new Uint8Array(0));
+  #|   return (__r instanceof Uint8Array ? ((__r.byteOffset === 0 && __r.byteLength === __r.buffer.byteLength) ? __r : new Uint8Array(__r)) : ArrayBuffer.isView(__r) ? new Uint8Array(__r.buffer.slice(__r.byteOffset, __r.byteOffset + __r.byteLength)) : __r instanceof ArrayBuffer ? new Uint8Array(__r.slice(0)) : new Uint8Array(0));
   #| }
+
+///|
+pub extern "js" fn com__acme__camera_ai_zero_copy_ret() -> Bytes =
+  #| () => {
+  #|   const h = globalThis.__host && globalThis.__host["com.acme.camera_ai"];
+  #|   if (!h || typeof h["echoRaw"] !== "function") {
+  #|     throw new Error("capability not mounted: com.acme.camera_ai.echoRaw");
+  #|   }
+  #|   const buf = new Uint8Array([9, 8, 7]);
+  #|   globalThis.__lastZeroCopyBuf = buf;
+  #|   const __r = buf;
+  #|   return (__r instanceof Uint8Array ? ((__r.byteOffset === 0 && __r.byteLength === __r.buffer.byteLength) ? __r : new Uint8Array(__r)) : ArrayBuffer.isView(__r) ? new Uint8Array(__r.buffer.slice(__r.byteOffset, __r.byteOffset + __r.byteLength)) : __r instanceof ArrayBuffer ? new Uint8Array(__r.slice(0)) : new Uint8Array(0));
+  #| }
+
+///|
+extern "js" fn is_same_bytes_ref(b : Bytes) -> Bool =
+  #| (b) => b === globalThis.__lastZeroCopyBuf
 
 ///|
 pub extern "js" fn com__acme__camera_ai_on_detection_event(
@@ -127,6 +155,23 @@ pub extern "js" fn com__acme__camera_ai_on_detection_event(
   #|   return h["onDetectionEvent"]((ev) => {
   #|     const __s = JSON.stringify(ev);
   #|     cb(__s === undefined ? "null" : __s);
+  #|   });
+  #| }
+
+///|
+pub extern "js" fn com__acme__camera_ai_on_detection_batch(
+  cb : (String) -> Unit,
+) -> () -> Unit =
+  #| (cb) => {
+  #|   const h = globalThis.__host && globalThis.__host["com.acme.camera_ai"];
+  #|   if (!h || typeof h["onDetectionEvent"] !== "function") {
+  #|     throw new Error("capability not mounted: com.acme.camera_ai.onDetectionEvent");
+  #|   }
+  #|   const __fn = h["onDetectionEvent"];
+  #|   if (typeof __fn.__rawBatch === "function") return __fn.__rawBatch(cb);
+  #|   return __fn((ev) => {
+  #|     const __s = JSON.stringify(ev);
+  #|     cb("[" + (__s === undefined ? "null" : __s) + "]");
   #|   });
   #| }
 
@@ -230,4 +275,16 @@ test "generated MBT-JS facade compiles under --target js and preserves Bytes/Opt
     com__acme__camera_ai_lossless_raw(),
     "{\"track_id\":9007199254740993}",
   )
+  // Full-buffer Uint8Array returns stay zero-copy (same reference)!
+  let zc = com__acme__camera_ai_zero_copy_ret()
+  assert_eq(zc, b"\x09\x08\x07")
+  assert_true(is_same_bytes_ref(zc))
+  // __rawBatch passes batch JSON strings directly without re-parsing!
+  let batches : Array[String] = []
+  let unsub_b = com__acme__camera_ai_on_detection_batch(fn(raw) {
+    batches.push(raw)
+  })
+  fire_mock_detection_js("[{\"id\":1},{\"id\":2}]")
+  unsub_b()
+  assert_eq(batches, ["[{\"id\":1},{\"id\":2}]"])
 }

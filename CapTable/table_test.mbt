@@ -445,4 +445,54 @@ test "to_dts and to_mbt_js_facade handle structured Record/List/Tagged/Ref retur
   assert_true(
     facade.contains("typeof __op.__raw === \"function\" ? __op.__raw : __op"),
   )
+
+  let bytes_table : @CapTable.CapTable[Unit] = @CapTable.CapTable::new(
+    "bytes.test",
+    [
+      @CapTable.OpSpec::new("echoBytes", args=[("data", Bytes)], ret=Bytes, fn(
+        _,
+        args,
+      ) {
+        Ok(Bytes(@HostValue.arg_bytes(args, 0).unwrap_or(b"")))
+      }),
+    ],
+    events=[@CapTable.EventSpec::new("frame", Str)],
+  )
+  let def_facade = bytes_table.to_mbt_js_facade()
+  assert_true(def_facade.contains("h[\"echoBytes\"](new Uint8Array(__p0))"))
+  assert_true(
+    def_facade.contains(
+      "__r instanceof Uint8Array ? ((__r.byteOffset === 0 && __r.byteLength === __r.buffer.byteLength) ? __r",
+    ),
+  )
+  assert_true(def_facade.contains("bytes__test_on_frame_event"))
+  assert_true(def_facade.contains("bytes__test_on_frame_batch"))
+  assert_true(def_facade.contains("__fn.__rawBatch"))
+
+  let zc_facade = bytes_table.to_mbt_js_facade(zero_copy_input_bytes=true)
+  assert_true(zc_facade.contains("h[\"echoBytes\"](__p0)"))
+  assert_false(zc_facade.contains("new Uint8Array(__p0)"))
+}
+
+///|
+test "CapTable::op_index and dispatch_ordinal run O(1) and reject out-of-range ordinals" {
+  let hits = Ref(0)
+  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new("ord.test", [
+    @CapTable.OpSpec::new("ping", ret=Str, fn(_, _) { Ok(Str("pong")) }),
+    @CapTable.OpSpec::new("add", args=[("n", Int)], ret=Int, fn(h, args) {
+      h.val += @CapTable.arg_int(args, 0)
+      Ok(Int(h.val))
+    }),
+  ])
+  assert_eq(t.op_index("ping"), Some(0))
+  assert_eq(t.op_index("add"), Some(1))
+  assert_eq(t.op_index("missing"), None)
+  assert_eq(t.dispatch_ordinal(hits, 0, []), Ok(Str("pong")))
+  assert_eq(t.dispatch_ordinal(hits, 1, [Number(7.0)]), Ok(Int(7)))
+  assert_true(
+    t.dispatch_ordinal(hits, -1, []) is Err({ code: UnsupportedOp, .. }),
+  )
+  assert_true(
+    t.dispatch_ordinal(hits, 2, []) is Err({ code: UnsupportedOp, .. }),
+  )
 }

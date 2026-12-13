@@ -113,6 +113,16 @@ pub fn[H] MountedCap::dispatch(
 }
 
 ///|
+/// Run op at ordinal `ord` in the table on the host in O(1) (created if needed).
+pub fn[H] MountedCap::dispatch_ordinal(
+  self : MountedCap[H],
+  ord : Int32,
+  args : Array[@HostValue.HostArg],
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  self.mount.table.dispatch_ordinal(self.host(), ord, args)
+}
+
+///|
 /// Pump the host (when live) and take its pending events.
 pub fn[H] MountedCap::pump(self : MountedCap[H]) -> Array[CapEvent] {
   match self.host {

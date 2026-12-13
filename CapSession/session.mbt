@@ -155,11 +155,14 @@ pub struct CapSession {
 }
 
 ///|
-/// Construct an isolated capability session backed by `bundle`, auto-mounting
-/// the standard `CapTable`/`CapMount` capabilities (`tray`, `hotkeys`, `appLinks`).
+/// Construct an isolated capability session backed by `bundle`.
+/// When `mount_defaults=true` (default), mounts the standard `tray`, `hotkeys`,
+/// and `appLinks` capabilities via `mount_default_caps()`; pass
+/// `mount_defaults=false` for a clean empty session without built-in desktop caps.
 pub fn CapSession::new(
   bundle : @CapBundle.NativeCapBundle,
   scope? : SessionScope,
+  mount_defaults~ : Bool = true,
 ) -> CapSession {
   let session_scope = match scope {
     Some(s) => s
@@ -181,14 +184,29 @@ pub fn CapSession::new(
     next_sub_id: 1,
     closed: false,
   }
-  let prefix = session_scope.prefix()
-  self.mount(tray_slot, @Tray.tray_cap_mount(driver=Some(bundle.tray), prefix~))
+  if mount_defaults {
+    self.mount_default_caps()
+  }
+  self
+}
+
+///|
+/// Mount the standard desktop capabilities (`tray`, `hotkeys`, `appLinks`) using
+/// the same generic `mount` path available to any capability.
+pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
+  let prefix = self.scope.prefix()
+  self.mount(
+    tray_slot,
+    @Tray.tray_cap_mount(driver=Some(self.bundle.tray), prefix~),
+  )
   self.mount(
     hotkeys_slot,
-    @Hotkeys.hotkeys_cap_mount(driver=Some(bundle.hotkeys), prefix~),
+    @Hotkeys.hotkeys_cap_mount(driver=Some(self.bundle.hotkeys), prefix~),
   )
-  self.mount(app_links_slot, @AppLinks.app_links_cap_mount(bundle.app_links))
-  self
+  self.mount(
+    app_links_slot,
+    @AppLinks.app_links_cap_mount(self.bundle.app_links),
+  )
 }
 
 ///|
@@ -241,10 +259,12 @@ pub fn CapSession::wake(self : CapSession) -> Unit {
 pub fn CapSession::memory(
   app_id~ : String = "test.app",
   platform~ : String = "memory",
+  mount_defaults~ : Bool = true,
 ) -> CapSession {
   CapSession::new(
     @CapBundle.NativeCapBundle::memory(platform~),
     scope=SessionScope::new(app_id~),
+    mount_defaults~,
   )
 }
 
@@ -433,6 +453,29 @@ fn CapSession::route_event(
 }
 
 ///|
+fn CapSession::dispatch_poll_op(
+  self : CapSession,
+  ns : String,
+  cap : @CapMount.AnyMountedCap,
+  op : String,
+) -> @HostValue.HostRet? {
+  for ev in cap.events {
+    if ev.poll_op == Some(op) {
+      let items = self.take_ns_channel(ns, ev.channel)
+      for pending in (cap.pump)() {
+        if pending.channel == ev.channel {
+          items.push(pending.payload)
+        } else {
+          self.route_event(cap, pending)
+        }
+      }
+      return Some(Str(Json::array(items).stringify()))
+    }
+  }
+  None
+}
+
+///|
 /// Route a dynamic `(ns, op, args)` invocation to the matching mounted capability,
 /// coordinating `poll_op` pulls with channel backlogs so push and pull never split.
 pub fn CapSession::dispatch(
@@ -447,20 +490,33 @@ pub fn CapSession::dispatch(
   guard self.mounts_by_ns.get(ns) is Some(cap) else {
     return Err(@HostValue.HostError::unsupported_op("\{ns}.\{op}"))
   }
-  for ev in cap.events {
-    if ev.poll_op == Some(op) {
-      let items = self.take_ns_channel(ns, ev.channel)
-      for pending in (cap.pump)() {
-        if pending.channel == ev.channel {
-          items.push(pending.payload)
-        } else {
-          self.route_event(cap, pending)
-        }
-      }
-      return Ok(Str(Json::array(items).stringify()))
-    }
+  if self.dispatch_poll_op(ns, cap, op) is Some(ret) {
+    return Ok(ret)
   }
   (cap.dispatch)(op, args)
+}
+
+///|
+/// O(1) ordinal-indexed dispatch into `ns`'s capability table, preserving
+/// `poll_op` coordination with channel backlogs.
+pub fn CapSession::dispatch_ordinal(
+  self : CapSession,
+  ns : String,
+  ord : Int32,
+  args : Array[@HostValue.HostArg],
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  if self.closed {
+    return Err(@HostValue.HostError::closed("CapSession is closed"))
+  }
+  guard self.mounts_by_ns.get(ns) is Some(cap) else {
+    return Err(@HostValue.HostError::unsupported_op("\{ns}.#\{ord}"))
+  }
+  if !cap.events.is_empty() && ord >= 0 && ord < cap.ops.length() {
+    if self.dispatch_poll_op(ns, cap, cap.ops[ord].name) is Some(ret) {
+      return Ok(ret)
+    }
+  }
+  (cap.dispatch_ordinal)(ord, args)
 }
 
 ///|
@@ -792,6 +848,23 @@ pub fn CapSession::mount_by_ns(
 }
 
 ///|
+/// Return the namespace declaring bare event `channel` among mounted non-dotted
+/// capabilities, or `None` when unclaimed (generic event-bus collision guard).
+pub fn CapSession::has_bare_event_channel(
+  self : CapSession,
+  channel : String,
+) -> String? {
+  for ns in self.mount_order {
+    if !ns.contains(".") {
+      if self.mounts_by_ns.get(ns) is Some(cap) && cap.event(channel) is Some(_) {
+        return Some(cap.ns)
+      }
+    }
+  }
+  None
+}
+
+///|
 pub fn CapSession::bundle(self : CapSession) -> @CapBundle.NativeCapBundle {
   self.bundle
 }
@@ -821,6 +894,9 @@ pub fn CapSession::to_host_caps_dts(
 /// capabilities in deterministic mount order.
 pub fn CapSession::to_mbt_js_facades(
   self : CapSession,
+  zero_copy_input_bytes~ : Bool = false,
 ) -> Array[(String, String)] {
-  self.mounts().map(fn(m) { (m.ns, m.to_mbt_js_facade()) })
+  self
+  .mounts()
+  .map(fn(m) { (m.ns, m.to_mbt_js_facade(zero_copy_input_bytes~)) })
 }

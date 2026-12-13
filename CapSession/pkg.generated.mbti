@@ -30,17 +30,20 @@ pub fn CapSession::add_wake_listener(Self, () -> Unit) -> () -> Unit
 pub fn CapSession::bundle(Self) -> @CapBundle.NativeCapBundle
 pub fn CapSession::close(Self) -> Unit
 pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::dispatch_ordinal(Self, String, Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::has_bare_event_channel(Self, String) -> String?
 pub fn CapSession::has_ns_subscribers(Self, String, String) -> Bool
 pub fn CapSession::has_pending(Self) -> Bool
 pub fn CapSession::has_subscribers(Self, String) -> Bool
 pub fn[H] CapSession::host(Self, @CapMount.CapSlot[H]) -> H?
 pub fn CapSession::is_closed(Self) -> Bool
-pub fn CapSession::memory(app_id? : String, platform? : String) -> Self
+pub fn CapSession::memory(app_id? : String, platform? : String, mount_defaults? : Bool) -> Self
 pub fn[H] CapSession::mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H]) -> Unit
 pub fn CapSession::mount_by_ns(Self, String) -> @CapMount.AnyMountedCap?
+pub fn CapSession::mount_default_caps(Self) -> Unit
 pub fn CapSession::mount_erased(Self, @CapMount.AnyMountedCap) -> Unit
 pub fn CapSession::mounts(Self) -> Array[@CapMount.AnyMountedCap]
-pub fn CapSession::new(@CapBundle.NativeCapBundle, scope? : SessionScope) -> Self
+pub fn CapSession::new(@CapBundle.NativeCapBundle, scope? : SessionScope, mount_defaults? : Bool) -> Self
 pub fn CapSession::poll_tasks(Self) -> Unit
 pub fn CapSession::pump(Self) -> Array[NamespacedCapEvent]
 pub fn CapSession::reload(Self) -> Unit
@@ -53,7 +56,7 @@ pub fn CapSession::subscribe_ns(Self, String, String, (@json.Json) -> Unit, repl
 pub fn CapSession::take_channel(Self, String) -> Array[@json.Json]
 pub fn CapSession::take_ns_channel(Self, String, String) -> Array[@json.Json]
 pub fn CapSession::to_host_caps_dts(Self, header? : String) -> String
-pub fn CapSession::to_mbt_js_facades(Self) -> Array[(String, String)]
+pub fn CapSession::to_mbt_js_facades(Self, zero_copy_input_bytes? : Bool) -> Array[(String, String)]
 pub fn[H] CapSession::try_mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H], replace? : Bool) -> Result[Unit, String]
 pub fn CapSession::try_mount_erased(Self, @CapMount.AnyMountedCap, replace? : Bool) -> Result[Unit, String]
 pub fn CapSession::wake(Self) -> Unit
