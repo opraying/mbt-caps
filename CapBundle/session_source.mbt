@@ -188,7 +188,7 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
       @CapSession.DialogBackedFilePanel::new(
         self.dialog,
         disk?=scope.fs_disk,
-        wake=scope.wake,
+        wake=fn() { session.wake() },
       )
   }
   session.mount(

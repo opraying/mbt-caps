@@ -184,7 +184,11 @@ pub impl CapSessionSource for MemoryCapSource with fn mount_into(
     files_slot,
     files_cap_mount(
       driver=Some(
-        DialogBackedFilePanel::new(dialog_driver, disk?=session.scope().fs_disk),
+        DialogBackedFilePanel::new(
+          dialog_driver,
+          disk?=session.scope().fs_disk,
+          wake=fn() { session.wake() },
+        ),
       ),
     ),
   )

@@ -1196,6 +1196,13 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
     None => fail("expected deferred callback")
   }
   assert_true(@CapSession.FilePanelDriver::file_panel_has_pending(wait_panel))
+  @CapSession.FilePanelDriver::file_panel_release(wait_panel)
+  assert_false(@CapSession.FilePanelDriver::file_panel_has_pending(wait_panel))
+  match cb_slot.val {
+    Some(cb) => cb(Ok(@DesktopIo.DialogResult::Cancelled))
+    None => fail("expected deferred callback")
+  }
+  assert_true(@CapSession.FilePanelDriver::file_panel_has_pending(wait_panel))
   assert_eq(
     @CapSession.FilePanelDriver::file_panel_poll_done(wait_panel),
     Some("cancelled"),
@@ -1269,5 +1276,10 @@ test "CapSession runtime hooks survive set_fallback_dimensions and defaults does
     Ok(Str(v)) => assert_eq(v.length(), 3 * 1024 * 1024)
     _ => fail("expected defaults:big preserved after origin.clear()")
   }
+  // MemoryCapSource default DialogBackedFilePanel honors late-bound session.set_wake.
+  let late_wakes = Ref(0)
+  s.set_wake(fn() { late_wakes.val += 1 })
+  assert_eq(s.dispatch("files", "open", [Undef]), Ok(Str("{\"opened\":true}")))
+  assert_eq(late_wakes.val, 1)
   s.close()
 }

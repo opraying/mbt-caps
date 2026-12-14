@@ -455,6 +455,7 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_release(
 ) {
   self.picked = []
   self.status = "empty"
+  self.done_queue.clear()
 }
 
 ///|
