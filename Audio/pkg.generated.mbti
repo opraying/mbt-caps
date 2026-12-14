@@ -2,6 +2,9 @@
 package "opraying/caps/Audio"
 
 import {
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
+  "opraying/caps/Permissions",
   "opraying/webaudio/WebAudio",
   "opraying/webaudio/WebAudioPcm",
 }
@@ -18,6 +21,10 @@ pub const AUDIO_RING_FRAMES : Int32 = 16384
 pub const RENDER_QUANTUM_FRAMES : Int32 = 128
 
 pub const WRITE_CHUNK_FRAMES : Int32 = 4096
+
+pub fn audio_cap_mount(audio_driver? : &@WebAudio.AudioOutputDriver?, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, permission_driver? : &@Permissions.PermissionDriver?) -> @CapMount.CapMount[AudioCapHost]
+
+pub fn audio_cap_table() -> @CapTable.CapTable[AudioCapHost]
 
 pub fn audio_frames_for_tick(Int32, Int32) -> Int32
 
@@ -39,11 +46,22 @@ pub fn encode_wav_f32(ArrayView[Float], sample_rate~ : Int32, channels~ : Int32)
 
 pub fn encode_wav_pcm16(ArrayView[Float], sample_rate~ : Int32, channels~ : Int32) -> Bytes raise @WebAudioPcm.PcmError
 
+pub fn execute_audio_command_batch(@WebAudio.AudioHost, Bytes, String) -> Int32
+
 pub fn sniff_audio_format(BytesView) -> String
 
 // Errors
 
 // Types and methods
+pub struct AudioCapHost {
+  // private fields
+}
+pub fn AudioCapHost::has_pending(Self) -> Bool
+pub fn AudioCapHost::host(Self) -> @WebAudio.AudioHost
+pub fn AudioCapHost::new(audio_driver? : &@WebAudio.AudioOutputDriver?, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, permission_driver? : &@Permissions.PermissionDriver?) -> Self
+pub fn AudioCapHost::now_playing(Self) -> (String, String)
+pub fn AudioCapHost::step_frame(Self) -> Bool
+pub fn AudioCapHost::teardown(Self) -> Unit
 
 // Type aliases
 pub using @WebAudio {type AnalyserNode}

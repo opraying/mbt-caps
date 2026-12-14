@@ -5,6 +5,9 @@
 // - Guest/Node-compat host engine (`SessionFsHost`, `FsDiskOps`, fd open/close, async packet queue)
 import {
   "opraying/caps/CapPacket" @engine,
+  "opraying/host-value/HostValue",
+  "opraying/caps/CapTable" @cap_table,
+  "opraying/caps/CapMount" @cap_mount,
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",

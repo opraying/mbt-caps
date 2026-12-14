@@ -618,3 +618,58 @@ test "CapSession mounts crypto, window, and db slots with fallback dimensions an
   }
   s.close()
 }
+
+///|
+test "CapSession mounts fs, sys, locale, device, and audio slots with runtime_app_id and audio step_frame" {
+  let s = @CapSession.CapSession::memory(app_id="init-app", platform="test-os")
+  let dts = s.to_host_caps_dts()
+  assert_true(dts.contains("export declare namespace fs {"))
+  assert_true(dts.contains("export declare namespace sys {"))
+  assert_true(dts.contains("export declare namespace locale {"))
+  assert_true(dts.contains("export declare namespace device {"))
+  assert_true(dts.contains("export declare namespace audio {"))
+
+  // Fs slot + async poll
+  assert_eq(s.dispatch("fs", "mkdir", [Str("dir")]), Ok(Int(0)))
+  assert_eq(
+    s.dispatch("fs", "write", [Str("dir/a.txt"), Str("hi"), Number(0.0)]),
+    Ok(Int(0)),
+  )
+  assert_true(s.dispatch("fs", "statAsync", [Str("dir/a.txt")]) is Ok(Int(1)))
+  assert_true(s.has_pending())
+  assert_true(s.dispatch("fs", "poll", []) is Ok(ExternalBytes(_)))
+  let _ = s.host(@CapSession.fs_slot).unwrap()
+
+  // Sys / locale / device + set_runtime_app_id
+  assert_eq(s.dispatch("sys", "platform", []), Ok(Str("test-os")))
+  match s.dispatch("locale", "get", []) {
+    Ok(Str(loc)) => assert_true(loc.contains("\"language\""))
+    _ => fail("expected locale json")
+  }
+  let id1 = match s.dispatch("device", "identity", []) {
+    Ok(Str(j)) => j
+    _ => fail("expected device identity json")
+  }
+  s.set_runtime_app_id(Some("runtime-override"))
+  let id2 = match s.dispatch("device", "identity", []) {
+    Ok(Str(j)) => j
+    _ => fail("expected updated device identity json")
+  }
+  assert_not_eq(id1, id2)
+  let _ = s.host(@CapSession.sys_slot).unwrap()
+  let _ = s.host(@CapSession.locale_slot).unwrap()
+  let _ = s.host(@CapSession.device_slot).unwrap()
+
+  // Audio live step_frame + reload cleanup
+  let live = match
+    s.dispatch("audio", "createContext", [Number(48000.0), Number(2.0), Number(0.0)]) {
+    Ok(Int(id)) => id
+    _ => fail("expected live audio ctx")
+  }
+  let a_host = s.host(@CapSession.audio_slot).unwrap()
+  assert_eq(a_host.host().get_state(live), 1)
+  assert_true(s.step_frame())
+  s.reload()
+  assert_eq(s.dispatch("audio", "getState", [Number(live.to_double())]), Ok(Int(-1)))
+  s.close()
+}

@@ -3,6 +3,8 @@ package "opraying/caps/Fs"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
 }
 
 // Values
@@ -13,6 +15,10 @@ pub fn direct_fs_backend(FsDiskOps) -> FsBackend
 pub fn encode_policy_specs_json(Array[MountPolicySpec]) -> String
 
 pub fn fs_b64_encode(Bytes) -> String
+
+pub fn fs_cap_mount(data_dir? : String?, fs_root? : String?, fs_disk? : FsDiskOps?) -> @CapMount.CapMount[SessionFsHost]
+
+pub fn fs_cap_table() -> @CapTable.CapTable[SessionFsHost]
 
 pub fn fs_json_quote(String) -> String
 

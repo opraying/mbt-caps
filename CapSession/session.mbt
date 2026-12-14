@@ -65,6 +65,34 @@ pub let db_slot : @CapMount.CapSlot[@Db.DbSessionHost] = @CapMount.CapSlot::new(
 )
 
 ///|
+/// Built-in typed slot for the per-session sandboxed filesystem host.
+pub let fs_slot : @CapMount.CapSlot[@Fs.SessionFsHost] = @CapMount.CapSlot::new(
+  "fs",
+)
+
+///|
+/// Built-in typed slot for the per-session `sys` host.
+pub let sys_slot : @CapMount.CapSlot[SysCapHost] = @CapMount.CapSlot::new("sys")
+
+///|
+/// Built-in typed slot for the per-session `locale` host.
+pub let locale_slot : @CapMount.CapSlot[SysCapHost] = @CapMount.CapSlot::new(
+  "locale",
+)
+
+///|
+/// Built-in typed slot for the per-session `device` host.
+pub let device_slot : @CapMount.CapSlot[SysCapHost] = @CapMount.CapSlot::new(
+  "device",
+)
+
+///|
+/// Built-in typed slot for the per-session WebAudio/PCM host.
+pub let audio_slot : @CapMount.CapSlot[@Audio.AudioCapHost] = @CapMount.CapSlot::new(
+  "audio",
+)
+
+///|
 /// Event emitted by `CapSession::pump`, qualified by capability namespace.
 #derive(Eq, Debug)
 pub(all) struct NamespacedCapEvent {
@@ -191,6 +219,7 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 /// channel backlogs/subscriptions, reload state, and deterministic teardown.
 pub struct CapSession {
   priv scope : SessionScope
+  priv mut runtime_app_id : String?
   priv mut primary_window : PrimaryWindowHooks?
   priv mut fallback_dimensions : (() -> (Double, Double, Double))?
   priv wake_fn : Ref[() -> Unit]
@@ -224,6 +253,7 @@ pub fn CapSession::new(
   }
   let self : CapSession = {
     scope: session_scope,
+    runtime_app_id: None,
     primary_window: session_scope.primary_window,
     fallback_dimensions: None,
     wake_fn: Ref(session_scope.wake),
@@ -248,10 +278,12 @@ pub fn CapSession::new(
 
 ///|
 /// Mount the standard capabilities (`tray`, `hotkeys`, `appLinks`, `clipboard`,
-/// `intl`, `dialog`, `notifications`, `dnd`, `crypto`, `window`, `db`) using
-/// the same generic `mount` path available to any capability.
+/// `intl`, `dialog`, `notifications`, `dnd`, `crypto`, `window`, `db`, `fs`,
+/// `sys`, `locale`, `device`, `audio`) using the same generic `mount` path
+/// available to any capability.
 pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
   let prefix = self.scope.prefix()
+  let get_app_id = fn() { self.runtime_app_id.unwrap_or(self.scope.app_id) }
   self.mount(
     tray_slot,
     @Tray.tray_cap_mount(driver=Some(self.bundle.tray), prefix~),
@@ -321,6 +353,40 @@ pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
       ensure_dir=self.scope.fs_disk.map(fn(ops) {
         fn(d) { ignore((ops.ensure_dir)(d)) }
       }),
+    ),
+  )
+  self.mount(
+    fs_slot,
+    @Fs.fs_cap_mount(
+      data_dir=self.scope.data_dir,
+      fs_root=self.scope.fs_root,
+      fs_disk=self.scope.fs_disk,
+    ),
+  )
+  self.mount(
+    sys_slot,
+    sys_cap_mount(
+      sys_info=self.bundle.core.sys_info,
+      env_var=self.bundle.core.env_var,
+      monotonic_nanos=self.scope.monotonic_nanos,
+      get_app_id~,
+    ),
+  )
+  self.mount(
+    locale_slot,
+    locale_cap_mount(sys_info=self.bundle.core.sys_info, get_app_id~),
+  )
+  self.mount(
+    device_slot,
+    device_cap_mount(sys_info=self.bundle.core.sys_info, get_app_id~),
+  )
+  self.mount(
+    audio_slot,
+    @Audio.audio_cap_mount(
+      audio_driver=Some(self.bundle.audio),
+      audio_codec=Some(self.bundle.audio_codec),
+      audio_input=Some(self.bundle.audio_input),
+      permission_driver=Some(self.bundle.permissions),
     ),
   )
 }
@@ -1050,6 +1116,15 @@ pub fn CapSession::set_fallback_dimensions(
   f : (() -> (Double, Double, Double))?,
 ) -> Unit {
   self.fallback_dimensions = f
+}
+
+///|
+/// Override or clear the runtime `app_id` used for device identity hashing.
+pub fn CapSession::set_runtime_app_id(
+  self : CapSession,
+  app_id : String?,
+) -> Unit {
+  self.runtime_app_id = app_id
 }
 
 ///|

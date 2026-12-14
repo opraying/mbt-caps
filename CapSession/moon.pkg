@@ -1,5 +1,6 @@
 // Zero-UI, zero-VM capability session lifecycle, namespace routing, and event bus.
 import {
+  "moonbitlang/core/encoding/utf8",
   "opraying/host-value/HostValue",
   "opraying/caps/CapTable",
   "opraying/caps/CapMount",
@@ -14,6 +15,7 @@ import {
   "opraying/caps/Crypto",
   "opraying/caps/Window",
   "opraying/caps/Db",
+  "opraying/caps/Audio",
 }
 
 import {

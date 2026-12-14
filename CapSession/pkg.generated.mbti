@@ -5,8 +5,10 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "opraying/caps/AppLinks",
+  "opraying/caps/Audio",
   "opraying/caps/CapBundle",
   "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
   "opraying/caps/Clipboard",
   "opraying/caps/Crypto",
   "opraying/caps/Db",
@@ -22,21 +24,43 @@ import {
 // Values
 pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession]
 
+pub let audio_slot : @CapMount.CapSlot[@Audio.AudioCapHost]
+
 pub let clipboard_slot : @CapMount.CapSlot[@Clipboard.ClipboardSession]
 
 pub let crypto_slot : @CapMount.CapSlot[@Crypto.CryptoCapHost]
 
 pub let db_slot : @CapMount.CapSlot[@Db.DbSessionHost]
 
+pub fn device_cap_mount(sys_info~ : () -> @CapBundle.AppSysInfo, env_var? : (String) -> String?, monotonic_nanos? : () -> Int64, get_app_id? : () -> String, sha256? : ((Bytes) -> Bytes)?) -> @CapMount.CapMount[SysCapHost]
+
+pub fn device_cap_table() -> @CapTable.CapTable[SysCapHost]
+
+pub let device_slot : @CapMount.CapSlot[SysCapHost]
+
 pub let dialog_slot : @CapMount.CapSlot[@DesktopIo.DialogHost]
 
 pub let dnd_slot : @CapMount.CapSlot[@DesktopIo.DndSession]
+
+pub let fs_slot : @CapMount.CapSlot[@Fs.SessionFsHost]
 
 pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost]
 
 pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession]
 
+pub fn locale_cap_mount(sys_info~ : () -> @CapBundle.AppSysInfo, env_var? : (String) -> String?, monotonic_nanos? : () -> Int64, get_app_id? : () -> String, sha256? : ((Bytes) -> Bytes)?) -> @CapMount.CapMount[SysCapHost]
+
+pub fn locale_cap_table() -> @CapTable.CapTable[SysCapHost]
+
+pub let locale_slot : @CapMount.CapSlot[SysCapHost]
+
 pub let notifications_slot : @CapMount.CapSlot[@DesktopIo.NotificationHost]
+
+pub fn sys_cap_mount(sys_info~ : () -> @CapBundle.AppSysInfo, env_var~ : (String) -> String?, monotonic_nanos~ : () -> Int64, get_app_id? : () -> String, sha256? : ((Bytes) -> Bytes)?) -> @CapMount.CapMount[SysCapHost]
+
+pub fn sys_cap_table() -> @CapTable.CapTable[SysCapHost]
+
+pub let sys_slot : @CapMount.CapSlot[SysCapHost]
 
 pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
 
@@ -74,6 +98,7 @@ pub fn CapSession::reload(Self) -> Unit
 pub fn CapSession::scope(Self) -> SessionScope
 pub fn CapSession::set_fallback_dimensions(Self, (() -> (Double, Double, Double))?) -> Unit
 pub fn CapSession::set_primary_window(Self, PrimaryWindowHooks?) -> Unit
+pub fn CapSession::set_runtime_app_id(Self, String?) -> Unit
 pub fn CapSession::set_wake(Self, () -> Unit) -> Unit
 pub fn CapSession::stash_reload_event(Self, String, String, @json.Json, deliver_to_subscribers? : Bool) -> Unit
 pub fn CapSession::step_frame(Self) -> Bool
@@ -121,6 +146,14 @@ pub(all) struct SessionScope {
 }
 pub fn SessionScope::new(session_id? : String, app_id? : String, data_dir? : String, fs_root? : String, fs_disk? : @Fs.FsDiskOps, primary_window? : PrimaryWindowHooks, wake? : () -> Unit, monotonic_nanos? : () -> Int64) -> Self
 pub fn SessionScope::prefix(Self) -> String
+
+pub struct SysCapHost {
+  // private fields
+}
+pub fn SysCapHost::device_identity_json(Self) -> String
+pub fn SysCapHost::facts_json(Self) -> String
+pub fn SysCapHost::locale_json(Self) -> String
+pub fn SysCapHost::new(sys_info~ : () -> @CapBundle.AppSysInfo, env_var~ : (String) -> String?, monotonic_nanos~ : () -> Int64, get_app_id~ : () -> String, sha256? : ((Bytes) -> Bytes)?) -> Self
 
 // Type aliases
 
