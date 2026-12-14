@@ -1571,6 +1571,109 @@ fn generated_native_origin_get(
 }
 
 ///|
+fn generated_native_files_read_bytes_into(
+  session : @CapSession.CapSession,
+  index : Int32,
+  offset : Int64,
+  dest : FixedArray[Byte],
+) -> Result[Int32, @HostValue.HostError] {
+  let __args : Array[@HostValue.HostArg] = [
+    @HostValue.HostArg::Number(index.to_double()),
+    @HostValue.HostArg::Number(offset.to_double()),
+    @HostValue.HostArg::Undef,
+  ]
+  let __out_buf : @CapTable.OutputBuffer = {
+    byte_length: fn() { Ok(dest.length()) },
+    write: fn(__data) {
+      if __data.length() > dest.length() {
+        return Err("output buffer overflow")
+      }
+      for __i = 0; __i < __data.length(); __i = __i + 1 {
+        dest[__i] = __data[__i]
+      }
+      Ok(__data.length())
+    },
+  }
+  match
+    session.dispatch_with_output(
+      "files",
+      "readBytesInto",
+      __args,
+      Some(__out_buf),
+    ) {
+    Err(__e) => Err(__e)
+    Ok(__ret) =>
+      match __ret {
+        Int(__n) => Ok(__n)
+        Number(__n) => Ok(__n.to_int())
+        _ =>
+          Err(
+            @HostValue.HostError::internal(
+              "unexpected return type for files.readBytesInto",
+            ),
+          )
+      }
+  }
+}
+
+///|
+fn generated_native_files_write(
+  session : @CapSession.CapSession,
+  index : Int32,
+  offset : Int64,
+  data : Bytes,
+) -> Result[Int32, @HostValue.HostError] {
+  let __args : Array[@HostValue.HostArg] = [
+    @HostValue.HostArg::Number(index.to_double()),
+    @HostValue.HostArg::Number(offset.to_double()),
+    @HostValue.HostArg::Bytes(data),
+  ]
+  match session.dispatch("files", "write", __args) {
+    Err(__e) => Err(__e)
+    Ok(__ret) =>
+      match __ret {
+        Int(__n) => Ok(__n)
+        Number(__n) => Ok(__n.to_int())
+        _ =>
+          Err(
+            @HostValue.HostError::internal(
+              "unexpected return type for files.write",
+            ),
+          )
+      }
+  }
+}
+
+///|
+fn generated_native_custom_seek64(
+  session : @CapSession.CapSession,
+  offset : Int64,
+  opt_offset : Int64?,
+) -> Result[Int64, @HostValue.HostError] {
+  let __args : Array[@HostValue.HostArg] = [
+    @HostValue.HostArg::Number(offset.to_double()),
+    match opt_offset {
+      Some(__v) => @HostValue.HostArg::Number(__v.to_double())
+      None => @HostValue.HostArg::Undef
+    },
+  ]
+  match session.dispatch("custom.seek", "seek64", __args) {
+    Err(__e) => Err(__e)
+    Ok(__ret) =>
+      match __ret {
+        Number(__n) => Ok(__n.to_int64())
+        Int(__n) => Ok(__n.to_int64())
+        _ =>
+          Err(
+            @HostValue.HostError::internal(
+              "unexpected return type for custom.seek.seek64",
+            ),
+          )
+      }
+  }
+}
+
+///|
 test "CapSession::to_mbt_native_facades emits pure-MoonBit CapSession wrappers" {
   let s = @CapSession.CapSession::memory()
   let facades = s.to_mbt_native_facades()
@@ -1590,8 +1693,16 @@ test "CapSession::to_mbt_native_facades emits pure-MoonBit CapSession wrappers" 
   let files_src = facades[files_entry].1
   assert_true(
     files_src.contains(
-      "pub fn files_read_bytes_into(session : @CapSession.CapSession, index : Int32, offset : Double, dest : FixedArray[Byte]) -> Result[Int32, @HostValue.HostError]",
+      "pub fn files_read_bytes_into(session : @CapSession.CapSession, index : Int32, offset : Int64, dest : FixedArray[Byte]) -> Result[Int32, @HostValue.HostError]",
     ),
+  )
+  assert_true(
+    files_src.contains(
+      "pub fn files_write(session : @CapSession.CapSession, index : Int32, offset : Int64, data : Bytes) -> Result[Int32, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    files_src.contains("@HostValue.HostArg::Number(offset.to_double())"),
   )
   assert_true(
     files_src.contains(
@@ -1603,6 +1714,70 @@ test "CapSession::to_mbt_native_facades emits pure-MoonBit CapSession wrappers" 
   assert_eq(generated_native_origin_get(s, "k"), Ok(Some("v")))
   assert_eq(generated_native_origin_get(s, "missing"), Ok(None))
   s.close()
+
+  // Verify Int64 Int53 native facade round-trip at > 2^32 offsets on files and custom Int53 ops.
+  let panel : LargeOffsetFilePanel = {
+    last_read_offset: Ref(0L),
+    last_write_offset: Ref(0L),
+    payload: b"NATIVE-64BIT",
+  }
+  let s_files = @CapSession.CapSession::empty()
+  s_files.mount(
+    @CapSession.files_slot,
+    @CapSession.files_cap_mount(driver=Some(panel)),
+  )
+  let custom_slot : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new(
+    "custom.seek",
+  )
+  s_files.mount(
+    custom_slot,
+    @CapMount.CapMount::new(
+      @CapTable.CapTable::new("custom.seek", [
+        @CapTable.OpSpec::new(
+          "seek64",
+          args=[("offset", Int53), ("optOffset", Opt(Int53))],
+          ret=Int53,
+          fn(_, args) {
+            let base = @CapTable.arg_int64(args, 0)
+            let delta = match args.get(1) {
+              Some(Number(n)) => n.to_int64()
+              _ => 0L
+            }
+            Ok(Number((base + delta).to_double()))
+          },
+        ),
+      ]),
+      make_host=fn() { () },
+    ),
+  )
+  let custom_facades = s_files.to_mbt_native_facades()
+  let custom_idx = custom_facades
+    .search_by(fn(p) { p.0 == "custom.seek" })
+    .unwrap()
+  assert_true(
+    custom_facades[custom_idx].1.contains(
+      "pub fn custom__seek_seek64(session : @CapSession.CapSession, offset : Int64, opt_offset : Int64?) -> Result[Int64, @HostValue.HostError]",
+    ),
+  )
+  let large_off = 5_000_000_000L
+  let dest = FixedArray::make(6, b'\x00')
+  assert_eq(
+    generated_native_files_read_bytes_into(s_files, 0, large_off, dest),
+    Ok(6),
+  )
+  assert_eq(Bytes::from_array(dest), b"NATIVE")
+  assert_eq(panel.last_read_offset.val, large_off)
+  assert_eq(generated_native_files_write(s_files, 0, large_off, b"ok"), Ok(2))
+  assert_eq(panel.last_write_offset.val, large_off)
+  assert_eq(
+    generated_native_custom_seek64(s_files, large_off, Some(42L)),
+    Ok(5_000_000_042L),
+  )
+  assert_eq(
+    generated_native_custom_seek64(s_files, large_off, None),
+    Ok(large_off),
+  )
+  s_files.close()
 }
 
 ///|

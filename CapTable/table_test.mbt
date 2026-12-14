@@ -782,9 +782,10 @@ test "CapTable::to_mbt_native_facade emits pure-MoonBit CapSession wrappers for 
   )
   assert_true(
     facade.contains(
-      "pub fn com__acme__native_seek_read(session : @CapSession.CapSession, offset : Double, note : String?, dest : FixedArray[Byte]) -> Result[Int32?, @HostValue.HostError]",
+      "pub fn com__acme__native_seek_read(session : @CapSession.CapSession, offset : Int64, note : String?, dest : FixedArray[Byte]) -> Result[Int32?, @HostValue.HostError]",
     ),
   )
+  assert_true(facade.contains("@HostValue.HostArg::Number(offset.to_double())"))
   assert_true(
     facade.contains(
       "session.dispatch_with_output(\"com.acme.native\", \"seekRead\", __args, Some(__out_buf))",
@@ -838,6 +839,7 @@ test "mbt_facade escapes reserved MoonBit idents, deduplicates case-variants, an
     ] {
     assert_true(native_facade.contains("\{kw} : "))
   }
+  assert_true(native_facade.contains("offset : Int64"))
   assert_true(native_facade.contains("pub fn files__probe_read_file("))
   assert_true(native_facade.contains("pub fn files__probe_read_file_2("))
   let js_facade = t.to_mbt_js_facade()
@@ -851,4 +853,72 @@ test "mbt_facade escapes reserved MoonBit idents, deduplicates case-variants, an
   assert_true(dts.contains("dest: Uint8Array): number;"))
   assert_false(dts.contains("dest: ArrayBufferView | ArrayBuffer"))
   assert_true(dts.contains("@param offset Safe 53-bit integer"))
+}
+
+///|
+test "CapTable::to_mbt_native_facade maps Int53 to Int64 while keeping Num as Double and JS facade Int53 as Double" {
+  let t : @CapTable.CapTable[Unit] = @CapTable.CapTable::new("num.probe", [
+    @CapTable.OpSpec::new(
+      "seek64",
+      args=[("offset", Int53), ("optOffset", Opt(Int53)), ("scale", Num)],
+      variadic_tail=Some(Int53),
+      ret=Int53,
+      fn(_, _) { Ok(Number(5_000_000_000.0)) },
+    ),
+    @CapTable.OpSpec::new(
+      "optSeek64",
+      args=[("offset", Opt(Int53))],
+      ret=Opt(Int53),
+      fn(_, _) { Ok(Null) },
+    ),
+    @CapTable.OpSpec::new("measure", args=[("x", Num)], ret=Num, fn(_, _) {
+      Ok(Number(1.5))
+    }),
+  ])
+  let native_facade = t.to_mbt_native_facade()
+  assert_true(
+    native_facade.contains(
+      "pub fn num__probe_seek64(session : @CapSession.CapSession, offset : Int64, opt_offset : Int64?, scale : Double, rest : Array[Int64]) -> Result[Int64, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    native_facade.contains("@HostValue.HostArg::Number(offset.to_double())"),
+  )
+  assert_true(
+    native_facade.contains(
+      "Some(__v) => @HostValue.HostArg::Number(__v.to_double())",
+    ),
+  )
+  assert_true(native_facade.contains("@HostValue.HostArg::Number(scale)"))
+  assert_true(
+    native_facade.contains("@HostValue.HostArg::Number(__item.to_double())"),
+  )
+  assert_true(native_facade.contains("Number(__n) => Ok(__n.to_int64())"))
+  assert_true(native_facade.contains("Int(__n) => Ok(__n.to_int64())"))
+  assert_true(
+    native_facade.contains(
+      "pub fn num__probe_opt_seek64(session : @CapSession.CapSession, offset : Int64?) -> Result[Int64?, @HostValue.HostError]",
+    ),
+  )
+  assert_true(native_facade.contains("Number(__n) => Ok(Some(__n.to_int64()))"))
+  assert_true(native_facade.contains("Int(__n) => Ok(Some(__n.to_int64()))"))
+  assert_true(
+    native_facade.contains(
+      "pub fn num__probe_measure(session : @CapSession.CapSession, x : Double) -> Result[Double, @HostValue.HostError]",
+    ),
+  )
+  assert_true(native_facade.contains("Number(__n) => Ok(__n)"))
+  assert_true(native_facade.contains("Int(__n) => Ok(__n.to_double())"))
+
+  let js_facade = t.to_mbt_js_facade()
+  assert_true(
+    js_facade.contains(
+      "pub fn num__probe_seek64(offset : Double, opt_offset : Double?, scale : Double, rest : Array[Double]) -> Double",
+    ),
+  )
+  assert_true(
+    js_facade.contains(
+      "pub fn num__probe_opt_seek64(offset : Double?) -> Double?",
+    ),
+  )
 }

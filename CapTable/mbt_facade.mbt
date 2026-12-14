@@ -158,6 +158,15 @@ fn mbt_nonopt_type(ty : TypeDesc) -> String {
 }
 
 ///|
+fn mbt_native_nonopt_type(ty : TypeDesc) -> String {
+  match ty {
+    Int53 => "Int64"
+    Num => "Double"
+    _ => mbt_nonopt_type(ty)
+  }
+}
+
+///|
 fn mbt_default_expr(ty : TypeDesc) -> String {
   match ty {
     Void => "()"
@@ -577,7 +586,8 @@ fn native_arg_expr(ty : TypeDesc, expr : String) -> String {
   match ty {
     Bool => "@HostValue.HostArg::Bool(\{expr})"
     Int => "@HostValue.HostArg::Number(\{expr}.to_double())"
-    Int53 | Num => "@HostValue.HostArg::Number(\{expr})"
+    Int53 => "@HostValue.HostArg::Number(\{expr}.to_double())"
+    Num => "@HostValue.HostArg::Number(\{expr})"
     Bytes | BytesOrStr => "@HostValue.HostArg::Bytes(\{expr})"
     Void => "@HostValue.HostArg::Undef"
     _ => "@HostValue.HostArg::Str(\{expr})"
@@ -618,7 +628,12 @@ fn write_native_ret_decode(
       emit("Number(__n)", "__n.to_int()")
       sb.write_string("\{indent}_ => \{bad_ret}\n")
     }
-    Int53 | Num => {
+    Int53 => {
+      emit("Number(__n)", "__n.to_int64()")
+      emit("Int(__n)", "__n.to_int64()")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+    Num => {
       emit("Number(__n)", "__n")
       emit("Int(__n)", "__n.to_double()")
       sb.write_string("\{indent}_ => \{bad_ret}\n")
@@ -685,7 +700,7 @@ pub fn render_mbt_native_facade(
     )
     let op_json = Json::string(op_name).stringify()
     let (ret_is_opt, ret_inner) = unwrap_opt_type(ret, types)
-    let ret_inner_mbt = mbt_nonopt_type(ret_inner)
+    let ret_inner_mbt = mbt_native_nonopt_type(ret_inner)
     let ok_ret = if ret_is_opt { "\{ret_inner_mbt}?" } else { ret_inner_mbt }
     sb.write_string("\n///|\n")
     write_mbt_doc(sb, op_doc)
@@ -703,7 +718,7 @@ pub fn render_mbt_native_facade(
       let base_mty = if is_output {
         "FixedArray[Byte]"
       } else {
-        mbt_nonopt_type(inner_ty)
+        mbt_native_nonopt_type(inner_ty)
       }
       let mty = if is_opt { "\{base_mty}?" } else { base_mty }
       sig_params.push("\{pname} : \{mty}")
@@ -717,7 +732,7 @@ pub fn render_mbt_native_facade(
     let mut rest_info : (String, TypeDesc)? = None
     if tail_ty is Some(raw_tail) {
       let (_, tail_inner) = unwrap_opt_type(raw_tail, types)
-      let tail_mbt = mbt_nonopt_type(tail_inner)
+      let tail_mbt = mbt_native_nonopt_type(tail_inner)
       let rest_name = unique_ident("rest", used_params)
       sig_params.push("\{rest_name} : Array[\{tail_mbt}]")
       rest_info = Some((rest_name, tail_inner))
