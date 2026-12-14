@@ -502,16 +502,14 @@ test "TypeDesc::Int53 validates 53-bit safe integers without 32-bit facade trunc
   let t : @CapTable.CapTable[Ref[Int64]] = @CapTable.CapTable::new(
     "fs.offset",
     [
-      @CapTable.OpSpec::new(
-        "seek",
-        args=[("offset", Int53)],
-        ret=Int53,
-        fn(h, args) {
-          let v = @CapTable.arg_int64(args, 0)
-          h.val = v
-          Ok(Number(v.to_double()))
-        },
-      ),
+      @CapTable.OpSpec::new("seek", args=[("offset", Int53)], ret=Int53, fn(
+        h,
+        args,
+      ) {
+        let v = @CapTable.arg_int64(args, 0)
+        h.val = v
+        Ok(Number(v.to_double()))
+      }),
     ],
   )
   let state : Ref[Int64] = Ref(0L)
@@ -531,46 +529,45 @@ test "TypeDesc::Int53 validates 53-bit safe integers without 32-bit facade trunc
   assert_true(dts.contains("function seek(offset: number): number;"))
   let facade = t.to_mbt_js_facade()
   assert_true(
-    facade.contains("pub extern \"js\" fn fs__offset_seek(offset : Double) -> Double"),
+    facade.contains(
+      "pub extern \"js\" fn fs__offset_seek(offset : Double) -> Double",
+    ),
   )
   assert_false(facade.contains("| 0"))
 }
 
 ///|
 test "TypeDesc::BytesOrStr and OpSpec::variadic_tail validate runtime args and emit dts/facade" {
-  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
-    "var.test",
-    [
-      @CapTable.OpSpec::new(
-        "hash",
-        args=[("input", Opt(BytesOrStr))],
-        ret=Str,
-        fn(_, args) {
-          let len = match args.get(0) {
-            Some(Bytes(b)) => b.length()
-            Some(Str(s)) => s.length()
-            _ => 0
-          }
-          Ok(Str("len:\{len}"))
-        },
-      ),
-      @CapTable.OpSpec::new(
-        "query",
-        args=[("sql", Str)],
-        variadic_tail=Some(Bytes),
-        ret=Int,
-        fn(c, args) {
-          c.val = args.length() - 1
-          Ok(Int(c.val))
-        },
-      ),
-    ],
-  )
+  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new("var.test", [
+    @CapTable.OpSpec::new("hash", args=[("input", Opt(BytesOrStr))], ret=Str, fn(
+      _,
+      args,
+    ) {
+      let len = match args.get(0) {
+        Some(Bytes(b)) => b.length()
+        Some(Str(s)) => s.length()
+        _ => 0
+      }
+      Ok(Str("len:\{len}"))
+    }),
+    @CapTable.OpSpec::new(
+      "query",
+      args=[("sql", Str)],
+      variadic_tail=Some(Bytes),
+      ret=Int,
+      fn(c, args) {
+        c.val = args.length() - 1
+        Ok(Int(c.val))
+      },
+    ),
+  ])
   let c = Ref(0)
   assert_eq(t.dispatch(c, "hash", [Bytes(b"abc")]), Ok(Str("len:3")))
   assert_eq(t.dispatch(c, "hash", [Str("hello")]), Ok(Str("len:5")))
   assert_eq(t.dispatch(c, "hash", []), Ok(Str("len:0")))
-  assert_true(t.dispatch(c, "hash", [Number(42.0)]) is Err({ code: BadArgs, .. }))
+  assert_true(
+    t.dispatch(c, "hash", [Number(42.0)]) is Err({ code: BadArgs, .. }),
+  )
 
   assert_eq(t.dispatch(c, "query", [Str("SELECT 1")]), Ok(Int(0)))
   assert_eq(
@@ -584,18 +581,26 @@ test "TypeDesc::BytesOrStr and OpSpec::variadic_tail validate runtime args and e
 
   let dts = t.to_dts()
   assert_true(
-    dts.contains("function hash(input?: ArrayBufferView | ArrayBuffer | string): string;"),
+    dts.contains(
+      "function hash(input?: ArrayBufferView | ArrayBuffer | string): string;",
+    ),
   )
   assert_true(
-    dts.contains("function query(sql: string, ...rest: (ArrayBufferView | ArrayBuffer)[]): number;"),
+    dts.contains(
+      "function query(sql: string, ...rest: (ArrayBufferView | ArrayBuffer)[]): number;",
+    ),
   )
   let facade = t.to_mbt_js_facade()
   assert_true(
-    facade.contains("pub extern \"js\" fn var__test_query(sql : String, rest : Array[Bytes]) -> Int32"),
+    facade.contains(
+      "pub extern \"js\" fn var__test_query(sql : String, rest : Array[Bytes]) -> Int32",
+    ),
   )
   assert_true(facade.contains("...__rest.map((__b) => new Uint8Array(__b))"))
   assert_false(@CapTable.EventSpec::new("tick", Str).raw_payload)
-  assert_true(@CapTable.EventSpec::new("filePanel", Str, raw_payload=true).raw_payload)
+  assert_true(
+    @CapTable.EventSpec::new("filePanel", Str, raw_payload=true).raw_payload,
+  )
 }
 
 ///|
@@ -623,48 +628,52 @@ test "CapTable caches validated Json parse and scopes OutputBuffer across dispat
       _ => "bad"
     }
   }
-  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
-    "buf.test",
-    [
-      @CapTable.OpSpec::new(
-        "echoJson",
-        args=[("payload", Record([@CapTable.Field::new("k", Str)]))],
-        variadic_tail=Some(Str),
-        ret=Str,
-        fn(_, args) {
-          let main_k = json_k(@CapTable.arg_json(args, 0))
-          let sub_k = json_k(@CapTable.arg_json(args[1:], 0))
-          let local_args : Array[@HostValue.HostArg] = [Str("{\"k\":\"other\"}"), Undef]
-          let local_k = json_k(@CapTable.arg_json(local_args[:], 0))
-          Ok(Str("\{main_k}|\{sub_k}|\{local_k}"))
-        },
-      ),
-      @CapTable.OpSpec::new(
-        "fill",
-        args=[("dest", Bytes)],
-        ret=Int,
-        output_arg=0,
-        fn(_, _args) {
-          match @CapTable.active_output_buffer() {
-            Some(buf) =>
-              match (buf.write)(b"hi!") {
-                Ok(n) => Ok(Int(n))
-                Err(e) => Err(@HostValue.HostError::bad_args(e))
-              }
-            None => Err(@HostValue.HostError::internal("missing output buffer"))
-          }
-        },
-      ),
-    ],
-  )
+  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new("buf.test", [
+    @CapTable.OpSpec::new(
+      "echoJson",
+      args=[("payload", Record([@CapTable.Field::new("k", Str)]))],
+      variadic_tail=Some(Str),
+      ret=Str,
+      fn(_, args) {
+        let main_k = json_k(@CapTable.arg_json(args, 0))
+        let sub_k = json_k(@CapTable.arg_json(args[1:], 0))
+        let local_args : Array[@HostValue.HostArg] = [
+          Str("{\"k\":\"other\"}"),
+          Undef,
+        ]
+        let local_k = json_k(@CapTable.arg_json(local_args[:], 0))
+        Ok(Str("\{main_k}|\{sub_k}|\{local_k}"))
+      },
+    ),
+    @CapTable.OpSpec::new(
+      "fill",
+      args=[("dest", Bytes)],
+      ret=Int,
+      output_arg=0,
+      fn(_, _args) {
+        match @CapTable.active_output_buffer() {
+          Some(buf) =>
+            match (buf.write)(b"hi!") {
+              Ok(n) => Ok(Int(n))
+              Err(e) => Err(@HostValue.HostError::bad_args(e))
+            }
+          None => Err(@HostValue.HostError::internal("missing output buffer"))
+        }
+      },
+    ),
+  ])
   let h = Ref(0)
   assert_eq(
-    t.dispatch(h, "echoJson", [Str("{\"k\":\"reused\"}"), Str("{\"k\":\"tail\"}")]),
+    t.dispatch(h, "echoJson", [
+      Str("{\"k\":\"reused\"}"),
+      Str("{\"k\":\"tail\"}"),
+    ]),
     Ok(Str("reused|tail|other")),
   )
   assert_true(t.check_args("fill", [Undef], has_output=true) is Ok(_))
   assert_true(
-    t.check_args("fill", [Undef], has_output=false) is Err({ code: BadArgs, .. }),
+    t.check_args("fill", [Undef], has_output=false)
+    is Err({ code: BadArgs, .. }),
   )
   assert_true(@CapTable.active_output_buffer() is None)
   assert_eq(
@@ -724,4 +733,75 @@ test "render_mbt_js_facade emits mutable FixedArray[Byte] pass-through for outpu
     ),
   )
   assert_false(facade.contains("new Uint8Array(__p2)"))
+}
+
+///|
+test "CapTable::to_mbt_native_facade emits pure-MoonBit CapSession wrappers for ops, Opt, Int53, output_arg, variadic_tail, and events" {
+  let t : @CapTable.CapTable[Unit] = @CapTable.CapTable::new(
+    "com.acme.native",
+    doc="Native facade probe",
+    [
+      @CapTable.OpSpec::new(
+        "ping",
+        doc="Ping host",
+        args=[("session", Str)],
+        ret=Str,
+        fn(_, _) { Ok(Str("pong")) },
+      ),
+      @CapTable.OpSpec::new(
+        "seekRead",
+        args=[("offset", Int53), ("note", Opt(Str)), ("dest", Bytes)],
+        ret=Opt(Int),
+        output_arg=2,
+        fn(_, _) { Ok(Int(4)) },
+      ),
+      @CapTable.OpSpec::new(
+        "appendAll",
+        args=[("tag", Str)],
+        variadic_tail=Some(BytesOrStr),
+        ret=Void,
+        fn(_, _) { Ok(Void) },
+      ),
+      @CapTable.OpSpec::new("legacyPoll", hidden=true, ret=Str, fn(_, _) {
+        Ok(Str("[]"))
+      }),
+    ],
+    events=[@CapTable.EventSpec::new("tick", Int)],
+  )
+  let facade = t.to_mbt_native_facade()
+  assert_false(facade.contains("extern \"js\""))
+  assert_false(facade.contains("legacyPoll"))
+  // Parameter named `session` must not shadow `session : @CapSession.CapSession`.
+  assert_true(
+    facade.contains(
+      "pub fn com__acme__native_ping(session : @CapSession.CapSession, session_2 : String) -> Result[String, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    facade.contains("session.dispatch(\"com.acme.native\", \"ping\", __args)"),
+  )
+  assert_true(
+    facade.contains(
+      "pub fn com__acme__native_seek_read(session : @CapSession.CapSession, offset : Double, note : String?, dest : FixedArray[Byte]) -> Result[Int32?, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    facade.contains(
+      "session.dispatch_ordinal_with_output(\"com.acme.native\", 1, __args, Some(__out_buf))",
+    ),
+  )
+  assert_true(facade.contains("Undef | Null => Ok(None)"))
+  assert_true(
+    facade.contains(
+      "pub fn com__acme__native_append_all(session : @CapSession.CapSession, tag : String, rest : Array[Bytes]) -> Result[Unit, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    facade.contains(
+      "pub fn com__acme__native_on_tick_event(\n  session : @CapSession.CapSession,\n  cb : (String) -> Unit,\n  replay_backlog~ : Bool = true,\n) -> () -> Unit",
+    ),
+  )
+  assert_true(
+    facade.contains("session.subscribe_ns(\"com.acme.native\", \"tick\""),
+  )
 }

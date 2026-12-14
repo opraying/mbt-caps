@@ -275,10 +275,7 @@ pub fn[H] MountedCap::erase_untyped(self : MountedCap[H]) -> AnyMountedCap {
 
 ///|
 /// Build a stateless, reusable `AnyCapDef` without calling `make_host`.
-pub fn[H] CapMount::def(
-  self : CapMount[H],
-  slot? : CapSlot[H],
-) -> AnyCapDef {
+pub fn[H] CapMount::def(self : CapMount[H], slot? : CapSlot[H]) -> AnyCapDef {
   let slot_id = slot.map(fn(s) { s.id() })
   let schema = build_cap_schema(self, slot_id)
   {
@@ -355,6 +352,30 @@ pub fn AnyMountedCap::to_mbt_js_facade(
 }
 
 ///|
+/// Render a pure-MoonBit native facade over `@CapSession.CapSession` for this schema.
+pub fn CapSchema::to_mbt_native_facade(self : CapSchema) -> String {
+  let op_meta = self.ops.map(fn(op) {
+    (op.name, op.args, op.ret, op.doc, op.hidden)
+  })
+  let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
+  @CapTable.render_mbt_native_facade(
+    self.ns,
+    self.doc,
+    self.types,
+    op_meta,
+    self.events,
+    variadic_tails~,
+    output_args=self.op_outputs(),
+  )
+}
+
+///|
+/// Render a pure-MoonBit native facade over `@CapSession.CapSession` for this mounted capability.
+pub fn AnyMountedCap::to_mbt_native_facade(self : AnyMountedCap) -> String {
+  self.schema.to_mbt_native_facade()
+}
+
+///|
 /// Render a complete `host-caps.d.ts` file (namespaces + `HostCaps` + `globalThis.__host`)
 /// from static `CapSchema` descriptors without instantiating OS hosts.
 pub fn render_host_caps_dts_from_schemas(
@@ -408,8 +429,5 @@ pub fn render_host_caps_dts(
   mounts : ArrayView[AnyMountedCap],
   header? : String,
 ) -> String {
-  render_host_caps_dts_from_schemas(
-    mounts.map(fn(m) { m.schema }),
-    header?,
-  )
+  render_host_caps_dts_from_schemas(mounts.map(fn(m) { m.schema }), header?)
 }

@@ -53,6 +53,7 @@ import {
   "opraying/caps/Pim" @caps_pim,
   "opraying/caps/PrintPdf" @caps_print_pdf,
   "opraying/caps/WebRtc" @caps_webrtc,
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
 }

@@ -57,7 +57,7 @@ pub fn ecosystem_route(EcosystemCapRegistry, ((String, String, String) -> String
 
 pub let ecosystem_slot : @CapMount.CapSlot[EcosystemCapHost]
 
-pub fn files_cap_mount(driver? : &FilePanelDriver?, transport? : &CoreCapTransport?) -> @CapMount.CapMount[FilesCapHost]
+pub fn files_cap_mount(driver? : &FilePanelDriver?) -> @CapMount.CapMount[FilesCapHost]
 
 pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost]
 
@@ -69,7 +69,7 @@ pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost]
 
 pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession]
 
-pub fn io_cap_mount(driver? : &NetIoDriver?, transport? : &CoreCapTransport?) -> @CapMount.CapMount[IoCapHost]
+pub fn io_cap_mount(driver? : &NetIoDriver?) -> @CapMount.CapMount[IoCapHost]
 
 pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost]
 
@@ -81,7 +81,7 @@ pub fn locale_cap_table() -> @CapTable.CapTable[SysCapHost]
 
 pub let locale_slot : @CapMount.CapSlot[SysCapHost]
 
-pub fn net_cap_mount(driver? : &NetIoDriver?, transport? : &CoreCapTransport?) -> @CapMount.CapMount[NetCapHost]
+pub fn net_cap_mount(driver? : &NetIoDriver?) -> @CapMount.CapMount[NetCapHost]
 
 pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost]
 
@@ -95,7 +95,7 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost]
 
 pub let origin_slot : @CapMount.CapSlot[OriginCapHost]
 
-pub fn secrets_cap_mount(driver? : &SecretStoreDriver?, transport? : &CoreCapTransport?) -> @CapMount.CapMount[SecretsCapHost]
+pub fn secrets_cap_mount(driver? : &SecretStoreDriver?) -> @CapMount.CapMount[SecretsCapHost]
 
 pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost]
 
@@ -106,14 +106,6 @@ pub fn sys_cap_mount(sys_info~ : () -> AppSysInfo, env_var~ : (String) -> String
 pub fn sys_cap_table() -> @CapTable.CapTable[SysCapHost]
 
 pub let sys_slot : @CapMount.CapSlot[SysCapHost]
-
-pub fn transport_as_file_panel(&CoreCapTransport) -> &FilePanelDriver
-
-pub fn transport_as_kv(&CoreCapTransport) -> &KvStorageDriver
-
-pub fn transport_as_net_io(&CoreCapTransport) -> &NetIoDriver
-
-pub fn transport_as_secrets(&CoreCapTransport) -> &SecretStoreDriver
 
 pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
 
@@ -151,6 +143,7 @@ pub fn CapSession::has_ns_subscribers(Self, String, String) -> Bool
 pub fn CapSession::has_pending(Self) -> Bool
 pub fn CapSession::has_subscribers(Self, String) -> Bool
 pub fn[H] CapSession::host(Self, @CapMount.CapSlot[H]) -> H?
+pub fn CapSession::is_cap_allowed(Self, String) -> Bool
 pub fn CapSession::is_closed(Self) -> Bool
 pub fn CapSession::memory(app_id? : String, platform? : String, mount_defaults? : Bool) -> Self
 pub fn[H] CapSession::mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H]) -> Unit
@@ -178,6 +171,7 @@ pub fn CapSession::take_channel(Self, String) -> Array[@json.Json]
 pub fn CapSession::take_ns_channel(Self, String, String) -> Array[@json.Json]
 pub fn CapSession::to_host_caps_dts(Self, header? : String) -> String
 pub fn CapSession::to_mbt_js_facades(Self, zero_copy_input_bytes? : Bool) -> Array[(String, String)]
+pub fn CapSession::to_mbt_native_facades(Self) -> Array[(String, String)]
 pub fn[H] CapSession::try_mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H], replace? : Bool) -> Result[Unit, String]
 pub fn CapSession::try_mount_erased(Self, @CapMount.AnyMountedCap, replace? : Bool) -> Result[Unit, String]
 pub fn CapSession::wake(Self) -> Unit
@@ -189,10 +183,10 @@ pub fn DialogBackedFilePanel::file_panel_has_pending(Self) -> Bool
 pub fn DialogBackedFilePanel::file_panel_info(Self) -> String
 pub fn DialogBackedFilePanel::file_panel_open(Self, String) -> String
 pub fn DialogBackedFilePanel::file_panel_poll_done(Self) -> String?
-pub fn DialogBackedFilePanel::file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
+pub fn DialogBackedFilePanel::file_panel_read_bytes(Self, Int32, Int64, Int32) -> Bytes
 pub fn DialogBackedFilePanel::file_panel_release(Self) -> Unit
 pub fn DialogBackedFilePanel::file_panel_save(Self, String) -> String
-pub fn DialogBackedFilePanel::file_panel_write(Self, Int32, Int32, Bytes) -> Int32
+pub fn DialogBackedFilePanel::file_panel_write(Self, Int32, Int64, Bytes) -> Int32
 pub fn DialogBackedFilePanel::new(&@DesktopIo.DialogDriver, disk? : @Fs.FsDiskOps, open_picked? : (String, Bool) -> Result[@DesktopIo.PickedFile, String], wake? : () -> Unit) -> Self
 pub impl FilePanelDriver for DialogBackedFilePanel
 
@@ -222,14 +216,14 @@ pub struct FilesCapHost {
   // private fields
 }
 pub fn FilesCapHost::has_pending(Self) -> Bool
-pub fn FilesCapHost::new(driver? : &FilePanelDriver?, transport? : &CoreCapTransport?) -> Self
+pub fn FilesCapHost::new(driver? : &FilePanelDriver?) -> Self
 pub fn FilesCapHost::poll_done(Self) -> String?
 
 pub struct IoCapHost {
   // private fields
 }
 pub fn IoCapHost::has_pending(Self) -> Bool
-pub fn IoCapHost::new(driver? : &NetIoDriver?, transport? : &CoreCapTransport?) -> Self
+pub fn IoCapHost::new(driver? : &NetIoDriver?) -> Self
 
 pub struct MemoryCapSource {
   // private fields
@@ -268,12 +262,12 @@ pub struct NetCapHost {
   // private fields
 }
 pub fn NetCapHost::has_pending(Self) -> Bool
-pub fn NetCapHost::new(driver? : &NetIoDriver?, transport? : &CoreCapTransport?) -> Self
+pub fn NetCapHost::new(driver? : &NetIoDriver?) -> Self
 
 pub struct OriginCapHost {
   // private fields
 }
-pub fn OriginCapHost::new(kv_driver? : &KvStorageDriver?, transport? : &CoreCapTransport?, get_app_id? : () -> String, get_cpu_count? : () -> Int32) -> Self
+pub fn OriginCapHost::new(kv_driver? : &KvStorageDriver?, get_app_id? : () -> String, get_cpu_count? : () -> Int32) -> Self
 
 pub(all) struct PrimaryWindowHooks {
   window_id : String
@@ -293,7 +287,7 @@ pub fn PrimaryWindowHooks::noop(window_id? : String) -> Self
 pub struct SecretsCapHost {
   // private fields
 }
-pub fn SecretsCapHost::new(driver? : &SecretStoreDriver?, transport? : &CoreCapTransport?) -> Self
+pub fn SecretsCapHost::new(driver? : &SecretStoreDriver?) -> Self
 
 pub(all) struct SessionScope {
   session_id : String
@@ -304,8 +298,9 @@ pub(all) struct SessionScope {
   primary_window : PrimaryWindowHooks?
   wake : () -> Unit
   monotonic_nanos : () -> Int64
+  allowed_caps : Array[String]?
 }
-pub fn SessionScope::new(session_id? : String, app_id? : String, data_dir? : String, fs_root? : String, fs_disk? : @Fs.FsDiskOps, primary_window? : PrimaryWindowHooks, wake? : () -> Unit, monotonic_nanos? : () -> Int64) -> Self
+pub fn SessionScope::new(session_id? : String, app_id? : String, data_dir? : String, fs_root? : String, fs_disk? : @Fs.FsDiskOps, primary_window? : PrimaryWindowHooks, wake? : () -> Unit, monotonic_nanos? : () -> Int64, allowed_caps? : Array[String]?) -> Self
 pub fn SessionScope::prefix(Self) -> String
 
 pub struct SysCapHost {
@@ -325,42 +320,12 @@ pub(open) trait CapSessionSource {
   fn has_pending(Self) -> Bool
 }
 
-pub(open) trait CoreCapTransport {
-  fn kv_get(Self, String) -> String?
-  fn kv_set(Self, String, String) -> Unit
-  fn kv_remove(Self, String) -> Unit
-  fn kv_clear(Self) -> Unit
-  fn kv_keys(Self) -> Array[String]
-  fn secret_get(Self, String) -> Result[String?, String]
-  fn secret_set(Self, String, String) -> Result[Unit, String]
-  fn secret_delete(Self, String) -> Result[Bool, String]
-  fn net_start(Self, String, Bytes) -> Int32
-  fn net_poll(Self) -> String?
-  fn net_take_buffer(Self, Int32) -> Bytes?
-  fn net_cancel(Self, Int32) -> Unit
-  fn net_last_error(Self) -> String
-  fn has_pending_io(Self) -> Bool
-  fn io_open(Self, String, String, String) -> Int32
-  fn io_send_text(Self, Int32, String) -> Unit
-  fn io_send_bytes(Self, Int32, Bytes) -> Unit
-  fn io_close(Self, Int32, Int32, String) -> Unit
-  fn io_poll(Self) -> String?
-  fn io_consume(Self, Int32) -> Unit
-  fn io_bytes(Self, Int32) -> Bytes?
-  fn file_panel_open(Self, String) -> String
-  fn file_panel_save(Self, String) -> String
-  fn file_panel_info(Self) -> String
-  fn file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
-  fn file_panel_write(Self, Int32, Int32, Bytes) -> Int32
-  fn file_panel_poll_done(Self) -> String?
-}
-
 pub(open) trait FilePanelDriver {
   fn file_panel_open(Self, String) -> String
   fn file_panel_save(Self, String) -> String
   fn file_panel_info(Self) -> String
-  fn file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
-  fn file_panel_write(Self, Int32, Int32, Bytes) -> Int32
+  fn file_panel_read_bytes(Self, Int32, Int64, Int32) -> Bytes
+  fn file_panel_write(Self, Int32, Int64, Bytes) -> Int32
   fn file_panel_poll_done(Self) -> String?
   fn file_panel_release(Self) -> Unit = _
   fn file_panel_has_pending(Self) -> Bool = _

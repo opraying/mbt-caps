@@ -8,22 +8,18 @@ pub struct OriginCapHost {
   priv mut next_sub : Int32
   priv held_locks : Map[String, Int32]
   priv inbox : Array[String]
+  priv mut used_bytes : Int32?
 }
 
 ///|
 pub fn OriginCapHost::new(
   kv_driver~ : &KvStorageDriver? = None,
-  transport~ : &CoreCapTransport? = None,
   get_app_id~ : () -> String = fn() { "app" },
   get_cpu_count~ : () -> Int32 = fn() { 1 },
 ) -> OriginCapHost {
   let resolved_kv : &KvStorageDriver = match kv_driver {
     Some(d) => d
-    None =>
-      match transport {
-        Some(t) => transport_as_kv(t)
-        None => (MemoryKvStorageDriver::new() : &KvStorageDriver)
-      }
+    None => (MemoryKvStorageDriver::new() : &KvStorageDriver)
   }
   {
     kv_driver: resolved_kv,
@@ -33,6 +29,27 @@ pub fn OriginCapHost::new(
     next_sub: 1,
     held_locks: Map([]),
     inbox: [],
+    used_bytes: None,
+  }
+}
+
+///|
+fn OriginCapHost::ensure_used_bytes(self : OriginCapHost) -> Int32 {
+  match self.used_bytes {
+    Some(n) => n
+    None => {
+      let mut total = 0
+      for ek in self.kv_keys() {
+        if ek.has_prefix("defaults:") {
+          continue
+        }
+        if self.kv_get(ek) is Some(s) {
+          total += ek.length() + s.length()
+        }
+      }
+      self.used_bytes = Some(total)
+      total
+    }
   }
 }
 
@@ -47,30 +64,50 @@ fn OriginCapHost::kv_set(
   k : String,
   v : String,
 ) -> Result[Unit, String] {
+  if k.has_prefix("defaults:") {
+    self.kv_driver.kv_set(k, v)
+    return Ok(())
+  }
   let quota = 5 * 1024 * 1024
-  let mut used = k.length() + v.length()
-  if used > quota {
+  let new_size = k.length() + v.length()
+  if new_size > quota {
     return Err("QuotaExceededError: localStorage quota exceeded")
   }
-  let all_keys = self.kv_keys()
-  for ek in all_keys {
-    if ek == k || ek.has_prefix("defaults:") {
-      continue
-    }
-    if self.kv_get(ek) is Some(s) {
-      used += ek.length() + s.length()
-      if used > quota {
-        return Err("QuotaExceededError: localStorage quota exceeded")
-      }
-    }
+  let prev_total = self.ensure_used_bytes()
+  let prev_entry = match self.kv_get(k) {
+    Some(old_v) => k.length() + old_v.length()
+    None => 0
+  }
+  let next_total = prev_total - prev_entry + new_size
+  if next_total > quota {
+    return Err("QuotaExceededError: localStorage quota exceeded")
   }
   self.kv_driver.kv_set(k, v)
+  self.used_bytes = Some(next_total)
   Ok(())
 }
 
 ///|
 fn OriginCapHost::kv_remove(self : OriginCapHost, k : String) -> Unit {
+  if !k.has_prefix("defaults:") {
+    if self.used_bytes is Some(total) {
+      if self.kv_get(k) is Some(old_v) {
+        let next = total - (k.length() + old_v.length())
+        self.used_bytes = Some(if next < 0 { 0 } else { next })
+      }
+    }
+  }
   self.kv_driver.kv_remove(k)
+}
+
+///|
+fn OriginCapHost::kv_clear_origin(self : OriginCapHost) -> Unit {
+  for k in self.kv_keys() {
+    if !k.has_prefix("defaults:") {
+      self.kv_driver.kv_remove(k)
+    }
+  }
+  self.used_bytes = Some(0)
 }
 
 ///|
@@ -105,7 +142,9 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost] {
         fn(h, args) {
           let k = @HostValue.arg_str(args, 0)
           if k.has_prefix("defaults:") {
-            return Err(@HostValue.HostError::bad_args("reserved key prefix: defaults:"))
+            return Err(
+              @HostValue.HostError::bad_args("reserved key prefix: defaults:"),
+            )
           }
           match h.kv_set(k, @HostValue.arg_str(args, 1)) {
             Ok(_) => Ok(Void)
@@ -124,11 +163,7 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost] {
         Ok(Void)
       }),
       @CapTable.OpSpec::new("clear", ret=Void, fn(h, _args) {
-        for k in h.kv_keys() {
-          if !k.has_prefix("defaults:") {
-            h.kv_remove(k)
-          }
-        }
+        h.kv_clear_origin()
         Ok(Void)
       }),
       @CapTable.OpSpec::new("keys", ret=Str, fn(h, _args) {
@@ -186,11 +221,7 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost] {
       ) {
         let id = @CapTable.arg_int(args, 0)
         let to_remove : Array[String] = []
-        h.held_locks.each(fn(k, owner) {
-          if owner == id {
-            to_remove.push(k)
-          }
-        })
+        h.held_locks.each(fn(k, owner) { if owner == id { to_remove.push(k) } })
         for k in to_remove {
           h.held_locks.remove(k)
         }
@@ -265,7 +296,9 @@ pub fn defaults_cap_table() -> @CapTable.CapTable[OriginCapHost] {
 }
 
 ///|
-pub fn origin_cap_mount(host~ : OriginCapHost) -> @CapMount.CapMount[OriginCapHost] {
+pub fn origin_cap_mount(
+  host~ : OriginCapHost,
+) -> @CapMount.CapMount[OriginCapHost] {
   @CapMount.CapMount::new(
     origin_cap_table(),
     make_host=fn() { host },
@@ -294,13 +327,8 @@ pub struct SecretsCapHost {
 ///|
 pub fn SecretsCapHost::new(
   driver~ : &SecretStoreDriver? = None,
-  transport~ : &CoreCapTransport? = None,
 ) -> SecretsCapHost {
-  let resolved : &SecretStoreDriver? = match driver {
-    Some(d) => Some(d)
-    None => transport.map(transport_as_secrets)
-  }
-  { driver: resolved, mem: Map([]), }
+  { driver, mem: Map([]), }
 }
 
 ///|
@@ -374,11 +402,10 @@ pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost] {
 ///|
 pub fn secrets_cap_mount(
   driver~ : &SecretStoreDriver? = None,
-  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[SecretsCapHost] {
   @CapMount.CapMount::new(
     secrets_cap_table(),
-    make_host=fn() { SecretsCapHost::new(driver~, transport~) },
+    make_host=fn() { SecretsCapHost::new(driver~) },
     on_reload=Keep,
   )
 }
@@ -390,15 +417,8 @@ pub struct NetCapHost {
 }
 
 ///|
-pub fn NetCapHost::new(
-  driver~ : &NetIoDriver? = None,
-  transport~ : &CoreCapTransport? = None,
-) -> NetCapHost {
-  let resolved : &NetIoDriver? = match driver {
-    Some(d) => Some(d)
-    None => transport.map(transport_as_net_io)
-  }
-  { driver: resolved, }
+pub fn NetCapHost::new(driver~ : &NetIoDriver? = None) -> NetCapHost {
+  { driver, }
 }
 
 ///|
@@ -532,11 +552,10 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
 ///|
 pub fn net_cap_mount(
   driver~ : &NetIoDriver? = None,
-  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[NetCapHost] {
   @CapMount.CapMount::new(
     net_cap_table(),
-    make_host=fn() { NetCapHost::new(driver~, transport~) },
+    make_host=fn() { NetCapHost::new(driver~) },
     has_pending=fn(h) { h.has_pending() },
     on_reload=Keep,
   )
@@ -549,15 +568,8 @@ pub struct IoCapHost {
 }
 
 ///|
-pub fn IoCapHost::new(
-  driver~ : &NetIoDriver? = None,
-  transport~ : &CoreCapTransport? = None,
-) -> IoCapHost {
-  let resolved : &NetIoDriver? = match driver {
-    Some(d) => Some(d)
-    None => transport.map(transport_as_net_io)
-  }
-  { driver: resolved, }
+pub fn IoCapHost::new(driver~ : &NetIoDriver? = None) -> IoCapHost {
+  { driver, }
 }
 
 ///|
@@ -637,9 +649,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
               Some(s) if s != "" && s != "[]" =>
                 Ok(
                   ExternalBytes(
-                    pack_transport_blobs(s, "bytesId", fn(id) {
-                      t.io_bytes(id)
-                    }),
+                    pack_transport_blobs(s, "bytesId", fn(id) { t.io_bytes(id) }),
                   ),
                 )
               _ => Ok(Undef)
@@ -677,11 +687,10 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
 ///|
 pub fn io_cap_mount(
   driver~ : &NetIoDriver? = None,
-  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[IoCapHost] {
   @CapMount.CapMount::new(
     io_cap_table(),
-    make_host=fn() { IoCapHost::new(driver~, transport~) },
+    make_host=fn() { IoCapHost::new(driver~) },
     has_pending=fn(h) { h.has_pending() },
     on_reload=Keep,
   )
@@ -694,15 +703,8 @@ pub struct FilesCapHost {
 }
 
 ///|
-pub fn FilesCapHost::new(
-  driver~ : &FilePanelDriver? = None,
-  transport~ : &CoreCapTransport? = None,
-) -> FilesCapHost {
-  let resolved : &FilePanelDriver? = match driver {
-    Some(d) => Some(d)
-    None => transport.map(transport_as_file_panel)
-  }
-  { driver: resolved, }
+pub fn FilesCapHost::new(driver~ : &FilePanelDriver? = None) -> FilesCapHost {
+  { driver, }
 }
 
 ///|
@@ -728,32 +730,28 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
     "files",
     doc="Native open/save file panel host with streamed slice I/O.",
     [
-      @CapTable.OpSpec::new(
-        "open",
-        args=[("modeJson", Opt(Str))],
-        ret=Str,
-        fn(h, args) {
-          let res = match h.driver {
-            Some(t) =>
-              t.file_panel_open(@CapTable.arg_opt_str(args, 0).unwrap_or(""))
-            None => "{\"opened\":false}"
-          }
-          Ok(Str(res))
-        },
-      ),
-      @CapTable.OpSpec::new(
-        "save",
-        args=[("modeJson", Opt(Str))],
-        ret=Str,
-        fn(h, args) {
-          let res = match h.driver {
-            Some(t) =>
-              t.file_panel_save(@CapTable.arg_opt_str(args, 0).unwrap_or(""))
-            None => "{\"opened\":false}"
-          }
-          Ok(Str(res))
-        },
-      ),
+      @CapTable.OpSpec::new("open", args=[("modeJson", Opt(Str))], ret=Str, fn(
+        h,
+        args,
+      ) {
+        let res = match h.driver {
+          Some(t) =>
+            t.file_panel_open(@CapTable.arg_opt_str(args, 0).unwrap_or(""))
+          None => "{\"opened\":false}"
+        }
+        Ok(Str(res))
+      }),
+      @CapTable.OpSpec::new("save", args=[("modeJson", Opt(Str))], ret=Str, fn(
+        h,
+        args,
+      ) {
+        let res = match h.driver {
+          Some(t) =>
+            t.file_panel_save(@CapTable.arg_opt_str(args, 0).unwrap_or(""))
+          None => "{\"opened\":false}"
+        }
+        Ok(Str(res))
+      }),
       @CapTable.OpSpec::new("info", ret=Str, fn(h, _args) {
         let res = match h.driver {
           Some(t) => t.file_panel_info()
@@ -763,14 +761,14 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
       }),
       @CapTable.OpSpec::new(
         "readBytes",
-        args=[("index", Int), ("offset", Int), ("length", Int)],
+        args=[("index", Int), ("offset", Int53), ("length", Int)],
         ret=Bytes,
         fn(h, args) {
           let bytes = match h.driver {
             Some(t) =>
               t.file_panel_read_bytes(
                 @CapTable.arg_int(args, 0),
-                @CapTable.arg_int(args, 1),
+                @CapTable.arg_int64(args, 1),
                 @CapTable.arg_int(args, 2),
               )
             None => b""
@@ -779,8 +777,53 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         },
       ),
       @CapTable.OpSpec::new(
+        "readBytesInto",
+        args=[("index", Int), ("offset", Int53), ("dest", Bytes)],
+        ret=Int,
+        output_arg=2,
+        fn(h, args) {
+          let index = @CapTable.arg_int(args, 0)
+          let offset = @CapTable.arg_int64(args, 1)
+          match @CapTable.active_output_buffer() {
+            Some(out) => {
+              let cap = match (out.byte_length)() {
+                Ok(n) => if n < 0 { 0 } else { n }
+                Err(e) =>
+                  return Err(
+                    @HostValue.HostError::bad_args(
+                      "files.readBytesInto: argument 3 (dest) \{e}",
+                    ),
+                  )
+              }
+              if cap == 0 {
+                return Ok(Int(0))
+              }
+              let slice = match h.driver {
+                Some(t) => t.file_panel_read_bytes(index, offset, cap)
+                None => b""
+              }
+              match (out.write)(slice) {
+                Ok(written) => Ok(Int(written))
+                Err(e) =>
+                  Err(
+                    @HostValue.HostError::bad_args(
+                      "files.readBytesInto: argument 3 (dest) \{e}",
+                    ),
+                  )
+              }
+            }
+            None =>
+              Err(
+                @HostValue.HostError::internal(
+                  "files.readBytesInto: output buffer unavailable",
+                ),
+              )
+          }
+        },
+      ),
+      @CapTable.OpSpec::new(
         "write",
-        args=[("index", Int), ("offset", Int), ("data", BytesOrStr)],
+        args=[("index", Int), ("offset", Int53), ("data", BytesOrStr)],
         ret=Int,
         fn(h, args) {
           let bytes = match args.get(2) {
@@ -792,7 +835,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
             Some(t) =>
               t.file_panel_write(
                 @CapTable.arg_int(args, 0),
-                @CapTable.arg_int(args, 1),
+                @CapTable.arg_int64(args, 1),
                 bytes,
               )
             None => -1
@@ -822,11 +865,10 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
 ///|
 pub fn files_cap_mount(
   driver~ : &FilePanelDriver? = None,
-  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[FilesCapHost] {
   @CapMount.CapMount::new(
     files_cap_table(),
-    make_host=fn() { FilesCapHost::new(driver~, transport~) },
+    make_host=fn() { FilesCapHost::new(driver~) },
     take_events=fn(h) {
       let out : Array[@CapMount.CapEvent] = []
       while h.poll_done() is Some(status) {

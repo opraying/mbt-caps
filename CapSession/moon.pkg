@@ -21,6 +21,7 @@ import {
 }
 
 import {
+  "opraying/host-value/HostValue",
   "opraying/caps/CapSession",
   "opraying/caps/CapMount",
   "opraying/caps/CapTable",

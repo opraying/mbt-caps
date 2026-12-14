@@ -88,7 +88,9 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
     @caps_window.window_cap_mount(
       driver=Some(self.window_manager),
       get_hooks=fn() {
-        session.primary_window().map(fn(pw) -> @caps_window.WindowPrimaryHooks {
+        session
+        .primary_window()
+        .map(fn(pw) -> @caps_window.WindowPrimaryHooks {
           {
             title: pw.title,
             chrome: pw.chrome,
@@ -181,20 +183,26 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
     @CapSession.io_slot,
     @CapSession.io_cap_mount(driver=self.net_io_driver()),
   )
-  let fp_driver : &@CapSession.FilePanelDriver = match
-    self.file_panel_driver() {
-    Some(d) => d
-    None =>
-      @CapSession.DialogBackedFilePanel::new(
-        self.dialog,
-        disk?=scope.fs_disk,
-        wake=fn() { session.wake() },
-      )
+  if session.is_cap_allowed("files") {
+    let fp_driver : &@CapSession.FilePanelDriver = match
+      self.file_panel_factory {
+      Some(make_fp) => make_fp(fn() { session.wake() })
+      None =>
+        match self.file_panel_driver() {
+          Some(d) => d
+          None =>
+            @CapSession.DialogBackedFilePanel::new(
+              self.dialog,
+              disk?=scope.fs_disk,
+              wake=fn() { session.wake() },
+            )
+        }
+    }
+    session.mount(
+      @CapSession.files_slot,
+      @CapSession.files_cap_mount(driver=Some(fp_driver)),
+    )
   }
-  session.mount(
-    @CapSession.files_slot,
-    @CapSession.files_cap_mount(driver=Some(fp_driver)),
-  )
   session.mount(
     @CapSession.ecosystem_slot,
     @CapSession.ecosystem_cap_mount(

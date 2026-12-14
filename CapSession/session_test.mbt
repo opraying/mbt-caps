@@ -543,22 +543,14 @@ test "CapSession mounts crypto, window, and db slots with fallback dimensions an
   let c_host = s.host(@CapSession.crypto_slot).unwrap()
   assert_eq(
     s.dispatch("crypto", "sha256Hex", [Str("abc")]),
-    Ok(
-      Str(
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-      ),
-    ),
+    Ok(Str("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")),
   )
   assert_true(
-    s.dispatch(
-      "crypto",
-      "dispatch",
-      [
-        Str(
-          "{\"op\":\"generateKey\",\"algorithm\":\"AES-GCM\",\"length\":256,\"extractable\":false,\"usages\":[\"encrypt\",\"decrypt\"]}",
-        ),
-      ],
-    )
+    s.dispatch("crypto", "dispatch", [
+      Str(
+        "{\"op\":\"generateKey\",\"algorithm\":\"AES-GCM\",\"length\":256,\"extractable\":false,\"usages\":[\"encrypt\",\"decrypt\"]}",
+      ),
+    ])
     is Ok(Bytes(_)),
   )
   assert_eq(c_host.session().key_count(), 1)
@@ -580,14 +572,13 @@ test "CapSession mounts crypto, window, and db slots with fallback dimensions an
     }),
   )
   assert_eq(s.dispatch("window", "title", []), Ok(Str("EarlyTitle")))
-  assert_eq(
-    s.dispatch("window", "setTitle", [Str("LateTitle")]),
-    Ok(Int(0)),
-  )
+  assert_eq(s.dispatch("window", "setTitle", [Str("LateTitle")]), Ok(Int(0)))
   assert_eq(titles, ["LateTitle"])
   match s.dispatch("window", "info", []) {
     Ok(Str(info)) =>
-      assert_true(info.contains("\"width\":640") && info.contains("\"scale\":2"))
+      assert_true(
+        info.contains("\"width\":640") && info.contains("\"scale\":2"),
+      )
     _ => fail("expected window info json")
   }
   match s.dispatch("window", "chromeState", []) {
@@ -599,11 +590,9 @@ test "CapSession mounts crypto, window, and db slots with fallback dimensions an
     _ => fail("expected chromeState json")
   }
   assert_eq(
-    s.dispatch(
-      "window",
-      "openWindow",
-      [Str("{\"id\":\"sec1\",\"title\":\"Sec\",\"width\":200,\"height\":100}")],
-    ),
+    s.dispatch("window", "openWindow", [
+      Str("{\"id\":\"sec1\",\"title\":\"Sec\",\"width\":200,\"height\":100}"),
+    ]),
     Ok(Str("sec1")),
   )
   let _ = s.host(@CapSession.window_slot).unwrap()
@@ -614,11 +603,10 @@ test "CapSession mounts crypto, window, and db slots with fallback dimensions an
     _ => fail("expected db handle")
   }
   assert_eq(
-    s.dispatch(
-      "db",
-      "exec",
-      [Number(dh.to_double()), Str("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('ok');")],
-    ),
+    s.dispatch("db", "exec", [
+      Number(dh.to_double()),
+      Str("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('ok');"),
+    ]),
     Ok(Int(0)),
   )
   let _ = s.host(@CapSession.db_slot).unwrap()
@@ -677,7 +665,11 @@ test "CapSession mounts fs, sys, locale, device, and audio slots with runtime_ap
 
   // Audio live step_frame + reload cleanup
   let live = match
-    s.dispatch("audio", "createContext", [Number(48000.0), Number(2.0), Number(0.0)]) {
+    s.dispatch("audio", "createContext", [
+      Number(48000.0),
+      Number(2.0),
+      Number(0.0),
+    ]) {
     Ok(Int(id)) => id
     _ => fail("expected live audio ctx")
   }
@@ -685,7 +677,10 @@ test "CapSession mounts fs, sys, locale, device, and audio slots with runtime_ap
   assert_eq(a_host.host().get_state(live), 1)
   assert_true(s.step_frame())
   s.reload()
-  assert_eq(s.dispatch("audio", "getState", [Number(live.to_double())]), Ok(Int(-1)))
+  assert_eq(
+    s.dispatch("audio", "getState", [Number(live.to_double())]),
+    Ok(Int(-1)),
+  )
   s.close()
 }
 
@@ -699,7 +694,7 @@ priv struct SessionMockTransport {
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_get(
+impl @CapSession.KvStorageDriver for SessionMockTransport with fn kv_get(
   self,
   k,
 ) {
@@ -707,7 +702,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_get(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_set(
+impl @CapSession.KvStorageDriver for SessionMockTransport with fn kv_set(
   self,
   k,
   v,
@@ -716,7 +711,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_set(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_remove(
+impl @CapSession.KvStorageDriver for SessionMockTransport with fn kv_remove(
   self,
   k,
 ) {
@@ -724,21 +719,19 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_remove(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_clear(
-  self,
-) {
+impl @CapSession.KvStorageDriver for SessionMockTransport with fn kv_clear(self) {
   self.kv.clear()
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_keys(self) {
+impl @CapSession.KvStorageDriver for SessionMockTransport with fn kv_keys(self) {
   let out : Array[String] = []
   self.kv.each(fn(k, _) { out.push(k) })
   out
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_get(
+impl @CapSession.SecretStoreDriver for SessionMockTransport with fn secret_get(
   self,
   k,
 ) {
@@ -746,7 +739,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_get(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_set(
+impl @CapSession.SecretStoreDriver for SessionMockTransport with fn secret_set(
   self,
   k,
   v,
@@ -756,7 +749,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_set(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_delete(
+impl @CapSession.SecretStoreDriver for SessionMockTransport with fn secret_delete(
   self,
   k,
 ) {
@@ -766,7 +759,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_delete
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_start(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn net_start(
   _self,
   _m,
   _b,
@@ -775,9 +768,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_start(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_poll(
-  self,
-) {
+impl @CapSession.NetIoDriver for SessionMockTransport with fn net_poll(self) {
   if self.net_polled.val {
     None
   } else {
@@ -787,7 +778,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_poll(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_take_buffer(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn net_take_buffer(
   _self,
   id,
 ) {
@@ -799,29 +790,21 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_take_buff
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_cancel(
-  _self,
-  _h,
-) {
-  ()
-}
-
-///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_last_error(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn net_last_error(
   _self,
 ) {
   ""
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn has_pending_io(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn has_pending_io(
   self,
 ) {
   self.io_polled.val
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_open(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn io_open(
   _self,
   _k,
   _u,
@@ -831,7 +814,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_open(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_send_text(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn io_send_text(
   _self,
   _h,
   _t,
@@ -840,7 +823,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_send_text(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_send_bytes(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn io_send_bytes(
   _self,
   _h,
   _b,
@@ -849,7 +832,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_send_bytes
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_close(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn io_close(
   _self,
   _h,
   _c,
@@ -859,9 +842,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_close(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_poll(
-  self,
-) {
+impl @CapSession.NetIoDriver for SessionMockTransport with fn io_poll(self) {
   if self.io_polled.val {
     None
   } else {
@@ -871,15 +852,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_poll(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_consume(
-  _self,
-  _r,
-) {
-  ()
-}
-
-///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_bytes(
+impl @CapSession.NetIoDriver for SessionMockTransport with fn io_bytes(
   _self,
   id,
 ) {
@@ -891,7 +864,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_bytes(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_open(
+impl @CapSession.FilePanelDriver for SessionMockTransport with fn file_panel_open(
   _self,
   _m,
 ) {
@@ -899,7 +872,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_op
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_save(
+impl @CapSession.FilePanelDriver for SessionMockTransport with fn file_panel_save(
   _self,
   _m,
 ) {
@@ -907,14 +880,14 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_sa
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_info(
+impl @CapSession.FilePanelDriver for SessionMockTransport with fn file_panel_info(
   _self,
 ) {
   "ready"
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_read_bytes(
+impl @CapSession.FilePanelDriver for SessionMockTransport with fn file_panel_read_bytes(
   _self,
   _i,
   _o,
@@ -924,7 +897,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_re
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_write(
+impl @CapSession.FilePanelDriver for SessionMockTransport with fn file_panel_write(
   _self,
   _i,
   _o,
@@ -934,7 +907,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_wr
 }
 
 ///|
-impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_poll_done(
+impl @CapSession.FilePanelDriver for SessionMockTransport with fn file_panel_poll_done(
   self,
 ) {
   let out = self.panel_done.val
@@ -943,7 +916,7 @@ impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_po
 }
 
 ///|
-test "CapSession mounts transport caps directly via CapSession::empty without NativeCapBundle" {
+test "CapSession mounts fine-grained driver caps directly via CapSession::empty" {
   let transport : SessionMockTransport = {
     kv: Map([]),
     secrets: Map([]),
@@ -953,16 +926,31 @@ test "CapSession mounts transport caps directly via CapSession::empty without Na
   }
   let s = @CapSession.CapSession::empty()
   let origin_host = @CapSession.OriginCapHost::new(
-    transport=Some(transport),
+    kv_driver=Some(transport),
     get_app_id=fn() { s.effective_app_id() },
     get_cpu_count=fn() { s.effective_cpu_count(1) },
   )
-  s.mount(@CapSession.origin_slot, @CapSession.origin_cap_mount(host=origin_host))
-  s.mount(@CapSession.defaults_slot, @CapSession.defaults_cap_mount(host=origin_host))
-  s.mount(@CapSession.secrets_slot, @CapSession.secrets_cap_mount(transport=Some(transport)))
-  s.mount(@CapSession.net_slot, @CapSession.net_cap_mount(transport=Some(transport)))
-  s.mount(@CapSession.io_slot, @CapSession.io_cap_mount(transport=Some(transport)))
-  s.mount(@CapSession.files_slot, @CapSession.files_cap_mount(transport=Some(transport)))
+  s.mount(
+    @CapSession.origin_slot,
+    @CapSession.origin_cap_mount(host=origin_host),
+  )
+  s.mount(
+    @CapSession.defaults_slot,
+    @CapSession.defaults_cap_mount(host=origin_host),
+  )
+  s.mount(
+    @CapSession.secrets_slot,
+    @CapSession.secrets_cap_mount(driver=Some(transport)),
+  )
+  s.mount(
+    @CapSession.net_slot,
+    @CapSession.net_cap_mount(driver=Some(transport)),
+  )
+  s.mount(@CapSession.io_slot, @CapSession.io_cap_mount(driver=Some(transport)))
+  s.mount(
+    @CapSession.files_slot,
+    @CapSession.files_cap_mount(driver=Some(transport)),
+  )
   let e1 = s.attach_runtime_hooks(
     app_id=Some("app.transport"),
     cpu_count=Some(fn() { 8 }),
@@ -975,19 +963,25 @@ test "CapSession mounts transport caps directly via CapSession::empty without Na
   )
   assert_false(s.detach_runtime_hooks(e1))
   match s.dispatch("origin", "info", []) {
-    Ok(Str(j)) => assert_true(j.contains("app.newer") && j.contains("\"cores\":16"))
+    Ok(Str(j)) =>
+      assert_true(j.contains("app.newer") && j.contains("\"cores\":16"))
     _ => fail("expected origin info json")
   }
   assert_true(s.detach_runtime_hooks(e2))
   assert_eq(s.dispatch("origin", "set", [Str("k"), Str("v")]), Ok(Void))
   assert_eq(s.dispatch("origin", "get", [Str("k")]), Ok(Str("v")))
-  assert_eq(s.dispatch("secrets", "set", [Str("tok"), Str("s3cr3t")]), Ok(Bool(true)))
+  assert_eq(
+    s.dispatch("secrets", "set", [Str("tok"), Str("s3cr3t")]),
+    Ok(Bool(true)),
+  )
   assert_eq(s.dispatch("secrets", "get", [Str("tok")]), Ok(Str("s3cr3t")))
   assert_true(s.dispatch("net", "pollPacket", []) is Ok(ExternalBytes(_)))
   assert_true(s.dispatch("io", "pollPacket", []) is Ok(ExternalBytes(_)))
   assert_true(s.has_pending())
   let panel_events : Array[String] = []
-  let unsub = s.subscribe("filePanel", fn(pl) { panel_events.push(pl.stringify()) })
+  let unsub = s.subscribe("filePanel", fn(pl) {
+    panel_events.push(pl.stringify())
+  })
   ignore(s.pump_subscribers())
   assert_eq(panel_events, ["\"ready\""])
   unsub()
@@ -1028,7 +1022,12 @@ test "CapSession::dispatch_ordinal_with_output and EcosystemCapHost::services_js
   assert_eq(Bytes::from_array(dest), b"hello")
   s.close()
   assert_true(
-    s.dispatch_ordinal_with_output("fs", ord, [Str("ord.txt"), Number(0.0), Undef], None)
+    s.dispatch_ordinal_with_output(
+      "fs",
+      ord,
+      [Str("ord.txt"), Number(0.0), Undef],
+      None,
+    )
     is Err({ code: Closed, .. }),
   )
 
@@ -1074,9 +1073,7 @@ impl @CapSession.CapSessionSource for CustomCapSource with fn poll_tasks(self) {
 }
 
 ///|
-impl @CapSession.CapSessionSource for CustomCapSource with fn has_pending(
-  self,
-) {
+impl @CapSession.CapSessionSource for CustomCapSource with fn has_pending(self) {
   self.pending.val
 }
 
@@ -1105,6 +1102,7 @@ test "CapSession::empty, CapSessionSource, and fine-grained KvStorageDriver/Secr
 }
 
 ///|
+
 ///|
 priv struct PendingDialogDriver {
   cb : Ref[
@@ -1181,10 +1179,8 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
   // A truly pending async dialog does not mark has_pending=true before callback settles.
   let cb_slot : Ref[
     ((Result[@DesktopIo.DialogResult, @DesktopIo.DesktopIoError]) -> Unit)?,
-  ] = {
-    val: None,
-  }
-  let wait_dlg = PendingDialogDriver::{ cb: cb_slot }
+  ] = { val: None, }
+  let wait_dlg = PendingDialogDriver::{ cb: cb_slot, }
   let wait_panel = @CapSession.DialogBackedFilePanel::new(wait_dlg)
   assert_eq(
     @CapSession.FilePanelDriver::file_panel_open(wait_panel, ""),
@@ -1281,5 +1277,329 @@ test "CapSession runtime hooks survive set_fallback_dimensions and defaults does
   s.set_wake(fn() { late_wakes.val += 1 })
   assert_eq(s.dispatch("files", "open", [Undef]), Ok(Str("{\"opened\":true}")))
   assert_eq(late_wakes.val, 1)
+  s.close()
+}
+
+///|
+priv struct LargeOffsetFilePanel {
+  last_read_offset : Ref[Int64]
+  last_write_offset : Ref[Int64]
+  payload : Bytes
+}
+
+///|
+impl @CapSession.FilePanelDriver for LargeOffsetFilePanel with fn file_panel_open(
+  _self,
+  _m,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @CapSession.FilePanelDriver for LargeOffsetFilePanel with fn file_panel_save(
+  _self,
+  _m,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @CapSession.FilePanelDriver for LargeOffsetFilePanel with fn file_panel_info(
+  _self,
+) {
+  "ready"
+}
+
+///|
+impl @CapSession.FilePanelDriver for LargeOffsetFilePanel with fn file_panel_read_bytes(
+  self,
+  _idx,
+  offset,
+  length,
+) {
+  self.last_read_offset.val = offset
+  let take = if length < self.payload.length() {
+    length
+  } else {
+    self.payload.length()
+  }
+  self.payload[:take].to_owned()
+}
+
+///|
+impl @CapSession.FilePanelDriver for LargeOffsetFilePanel with fn file_panel_write(
+  self,
+  _idx,
+  offset,
+  data,
+) {
+  self.last_write_offset.val = offset
+  data.length()
+}
+
+///|
+impl @CapSession.FilePanelDriver for LargeOffsetFilePanel with fn file_panel_poll_done(
+  _self,
+) {
+  None
+}
+
+///|
+test "files capability supports Int64 Int53 offsets and zero-copy files.readBytesInto" {
+  let panel : LargeOffsetFilePanel = {
+    last_read_offset: Ref(0L),
+    last_write_offset: Ref(0L),
+    payload: b"LARGE-OFFSET-DATA",
+  }
+  let s = @CapSession.CapSession::empty()
+  s.mount(
+    @CapSession.files_slot,
+    @CapSession.files_cap_mount(driver=Some(panel)),
+  )
+  let large_off = 5_000_000_000L
+  assert_eq(
+    s.dispatch("files", "readBytes", [
+      Number(0.0),
+      Number(large_off.to_double()),
+      Number(5.0),
+    ]),
+    Ok(ExternalBytes(b"LARGE")),
+  )
+  assert_eq(panel.last_read_offset.val, large_off)
+  assert_eq(
+    s.dispatch("files", "write", [
+      Number(0.0),
+      Number(large_off.to_double()),
+      Str("ok"),
+    ]),
+    Ok(Int(2)),
+  )
+  assert_eq(panel.last_write_offset.val, large_off)
+
+  let files_cap = s.mount_by_ns("files").unwrap()
+  let ord = files_cap.ops
+    .search_by(fn(op) { op.name == "readBytesInto" })
+    .unwrap()
+  let dest = FixedArray::make(6, b'\x00')
+  let out_buf : @CapTable.OutputBuffer = {
+    byte_length: fn() { Ok(dest.length()) },
+    write: fn(data) {
+      if data.length() > dest.length() {
+        return Err("overflow")
+      }
+      for i = 0; i < data.length(); i = i + 1 {
+        dest[i] = data[i]
+      }
+      Ok(data.length())
+    },
+  }
+  assert_eq(
+    s.dispatch_ordinal_with_output(
+      "files",
+      ord,
+      [Number(0.0), Number(large_off.to_double()), Undef],
+      Some(out_buf),
+    ),
+    Ok(Int(6)),
+  )
+  assert_eq(Bytes::from_array(dest), b"LARGE-")
+  assert_eq(panel.last_read_offset.val, large_off)
+  s.close()
+}
+
+///|
+priv struct CountingKvDriver {
+  entries : Map[String, String]
+  keys_calls : Ref[Int32]
+}
+
+///|
+impl @CapSession.KvStorageDriver for CountingKvDriver with fn kv_get(self, k) {
+  self.entries.get(k)
+}
+
+///|
+impl @CapSession.KvStorageDriver for CountingKvDriver with fn kv_set(self, k, v) {
+  self.entries[k] = v
+}
+
+///|
+impl @CapSession.KvStorageDriver for CountingKvDriver with fn kv_remove(self, k) {
+  self.entries.remove(k)
+}
+
+///|
+impl @CapSession.KvStorageDriver for CountingKvDriver with fn kv_clear(self) {
+  self.entries.clear()
+}
+
+///|
+impl @CapSession.KvStorageDriver for CountingKvDriver with fn kv_keys(self) {
+  self.keys_calls.val += 1
+  let out : Array[String] = []
+  self.entries.each(fn(k, _) { out.push(k) })
+  out
+}
+
+///|
+test "OriginCapHost tracks O(1) incremental quota across set, overwrite, remove, clear, and defaults isolation" {
+  let kv : CountingKvDriver = { entries: Map([]), keys_calls: Ref(0), }
+  kv.entries["defaults:pre"] = String::make(4 * 1024 * 1024, 'd')
+  kv.entries["pre"] = String::make(1024 * 1024, 'p')
+  let host = @CapSession.OriginCapHost::new(kv_driver=Some(kv))
+  let s = @CapSession.CapSession::empty()
+  s.mount(@CapSession.origin_slot, @CapSession.origin_cap_mount(host~))
+  s.mount(@CapSession.defaults_slot, @CapSession.defaults_cap_mount(host~))
+
+  // First set lazily initializes used_bytes via 1 kv_keys() call, skipping defaults:.
+  assert_eq(kv.keys_calls.val, 0)
+  let two_mb = String::make(2 * 1024 * 1024, 'a')
+  assert_eq(s.dispatch("origin", "set", [Str("k1"), Str(two_mb)]), Ok(Void))
+  assert_eq(kv.keys_calls.val, 1)
+
+  // Overwriting k1 with 3.5 MiB fits because old 2 MiB is subtracted (total = 1 MiB + 3.5 MiB < 5 MiB),
+  // and does not re-scan kv_keys().
+  let three_half_mb = String::make(3 * 1024 * 1024 + 512 * 1024, 'b')
+  assert_eq(
+    s.dispatch("origin", "set", [Str("k1"), Str(three_half_mb)]),
+    Ok(Void),
+  )
+  assert_eq(kv.keys_calls.val, 1)
+
+  // Adding another 1 MiB exceeds 5 MiB quota and leaves cached used_bytes unchanged.
+  let one_mb = String::make(1024 * 1024, 'c')
+  assert_true(
+    s.dispatch("origin", "set", [Str("k2"), Str(one_mb)])
+    is Err({ code: Internal, .. }),
+  )
+  assert_eq(kv.keys_calls.val, 1)
+
+  // Removing k1 frees 3.5 MiB in O(1), so 1 MiB now succeeds.
+  assert_eq(s.dispatch("origin", "remove", [Str("k1")]), Ok(Void))
+  assert_eq(s.dispatch("origin", "set", [Str("k2"), Str(one_mb)]), Ok(Void))
+  assert_eq(kv.keys_calls.val, 1)
+
+  // Clear resets quota to 0 while preserving defaults:pre.
+  assert_eq(s.dispatch("origin", "clear", []), Ok(Void))
+  let calls_after_clear = kv.keys_calls.val
+  let four_half_mb = String::make(4 * 1024 * 1024 + 512 * 1024, 'e')
+  assert_eq(
+    s.dispatch("origin", "set", [Str("big"), Str(four_half_mb)]),
+    Ok(Void),
+  )
+  assert_eq(kv.keys_calls.val, calls_after_clear)
+  match s.dispatch("defaults", "get", [Str("pre")]) {
+    Ok(Str(v)) => assert_eq(v.length(), 4 * 1024 * 1024)
+    _ => fail("expected defaults:pre preserved after origin.clear()")
+  }
+  s.close()
+}
+
+///|
+test "SessionScope::allowed_caps filters default, plugin, and ecosystem mounts" {
+  let scope = @CapSession.SessionScope::new(
+    app_id="scoped.app",
+    allowed_caps=Some(["origin", "clipboard"]),
+  )
+  let s = @CapSession.CapSession::new(
+    @CapSession.MemoryCapSource::new(),
+    scope~,
+  )
+  assert_eq(s.mounts().map(fn(m) { m.ns }), ["clipboard", "origin"])
+  assert_true(s.dispatch("origin", "set", [Str("k"), Str("v")]) is Ok(_))
+  assert_true(
+    s.dispatch("fs", "read", [Str("a.txt")]) is Err({ code: UnsupportedOp, .. }),
+  )
+  assert_true(
+    s.dispatch("ecosystem", "services", []) is Err({ code: UnsupportedOp, .. }),
+  )
+  let plugin_slot : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new(
+    "com.acme.blocked",
+  )
+  let plugin_mount = @CapMount.CapMount::new(
+    @CapTable.CapTable::new("com.acme.blocked", [
+      @CapTable.OpSpec::new("ping", ret=Str, fn(_, _) { Ok(Str("pong")) }),
+    ]),
+    make_host=fn() { () },
+  )
+  assert_true(s.try_mount(plugin_slot, plugin_mount) is Err(_))
+  s.mount(plugin_slot, plugin_mount)
+  assert_true(s.mount_by_ns("com.acme.blocked") is None)
+  s.close()
+}
+
+///|
+fn generated_native_origin_set(
+  session : @CapSession.CapSession,
+  key : String,
+  value : String,
+) -> Result[Unit, @HostValue.HostError] {
+  let __args : Array[@HostValue.HostArg] = [
+    @HostValue.HostArg::Str(key),
+    @HostValue.HostArg::Str(value),
+  ]
+  match session.dispatch("origin", "set", __args) {
+    Err(__e) => Err(__e)
+    Ok(__ret) =>
+      match __ret {
+        _ => Ok(())
+      }
+  }
+}
+
+///|
+fn generated_native_origin_get(
+  session : @CapSession.CapSession,
+  key : String,
+) -> Result[String?, @HostValue.HostError] {
+  let __args : Array[@HostValue.HostArg] = [@HostValue.HostArg::Str(key)]
+  match session.dispatch("origin", "get", __args) {
+    Err(__e) => Err(__e)
+    Ok(__ret) =>
+      match __ret {
+        Undef | Null => Ok(None)
+        Str(__s) => Ok(Some(__s))
+        _ =>
+          Err(
+            @HostValue.HostError::internal(
+              "unexpected return type for origin.get",
+            ),
+          )
+      }
+  }
+}
+
+///|
+test "CapSession::to_mbt_native_facades emits pure-MoonBit CapSession wrappers" {
+  let s = @CapSession.CapSession::memory()
+  let facades = s.to_mbt_native_facades()
+  assert_eq(facades.length(), 23)
+  let origin_entry = facades.search_by(fn(p) { p.0 == "origin" }).unwrap()
+  let origin_src = facades[origin_entry].1
+  assert_false(origin_src.contains("extern \"js\""))
+  assert_true(
+    origin_src.contains(
+      "pub fn origin_set(session : @CapSession.CapSession, key : String, value : String) -> Result[Unit, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    origin_src.contains("session.dispatch(\"origin\", \"set\", __args)"),
+  )
+  let files_entry = facades.search_by(fn(p) { p.0 == "files" }).unwrap()
+  let files_src = facades[files_entry].1
+  assert_true(
+    files_src.contains(
+      "pub fn files_read_bytes_into(session : @CapSession.CapSession, index : Int32, offset : Double, dest : FixedArray[Byte]) -> Result[Int32, @HostValue.HostError]",
+    ),
+  )
+  assert_true(
+    files_src.contains(
+      "pub fn files_on_file_panel_event(\n  session : @CapSession.CapSession,\n  cb : (String) -> Unit,\n  replay_backlog~ : Bool = true,\n) -> () -> Unit",
+    ),
+  )
+  // Verify the emitted pure-MoonBit native facade shapes compile and execute against CapSession.
+  assert_eq(generated_native_origin_set(s, "k", "v"), Ok(()))
+  assert_eq(generated_native_origin_get(s, "k"), Ok(Some("v")))
+  assert_eq(generated_native_origin_get(s, "missing"), Ok(None))
   s.close()
 }

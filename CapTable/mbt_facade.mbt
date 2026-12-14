@@ -550,6 +550,274 @@ pub fn render_mbt_js_facade(
 }
 
 ///|
+/// Render a pure-MoonBit native facade (over `@CapSession.CapSession`) for a
+/// capability table or schema, symmetric to `render_mbt_js_facade`.
+fn native_arg_expr(ty : TypeDesc, expr : String) -> String {
+  match ty {
+    Bool => "@HostValue.HostArg::Bool(\{expr})"
+    Int => "@HostValue.HostArg::Number(\{expr}.to_double())"
+    Int53 | Num => "@HostValue.HostArg::Number(\{expr})"
+    Bytes | BytesOrStr => "@HostValue.HostArg::Bytes(\{expr})"
+    Void => "@HostValue.HostArg::Undef"
+    _ => "@HostValue.HostArg::Str(\{expr})"
+  }
+}
+
+///|
+fn write_native_ret_decode(
+  sb : StringBuilder,
+  ns_json : String,
+  op_name : String,
+  ret_inner : TypeDesc,
+  types : Array[NamedType],
+  indent : String,
+  wrap_some : Bool,
+) -> Unit {
+  let emit = fn(pat : String, val_expr : String) {
+    let wrapped = if wrap_some {
+      "Ok(Some(\{val_expr}))"
+    } else {
+      "Ok(\{val_expr})"
+    }
+    sb.write_string("\{indent}\{pat} => \{wrapped}\n")
+  }
+  let err_lit = Json::string("unexpected return type for \{ns_json}.\{op_name}").stringify()
+  let bad_ret = "Err(@HostValue.HostError::internal(\{err_lit}))"
+  match ret_inner {
+    Void => emit("_", "()")
+    Bool => {
+      emit("Bool(__b)", "__b")
+      emit("Number(__n)", "__n != 0.0")
+      emit("Str(\"true\")", "true")
+      emit("Str(\"false\")", "false")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+    Int => {
+      emit("Int(__n)", "__n")
+      emit("Number(__n)", "__n.to_int()")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+    Int53 | Num => {
+      emit("Number(__n)", "__n")
+      emit("Int(__n)", "__n.to_double()")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+    Bytes | BytesOrStr => {
+      emit("Bytes(__b) | ExternalBytes(__b)", "__b")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+    _ if ret_inner.is_structured(types~) || ret_inner is Json => {
+      emit("Str(__s)", "__s")
+      emit("Null", "\"null\"")
+      emit("Bool(__b)", "if __b { \"true\" } else { \"false\" }")
+      emit("Int(__n)", "__n.to_string()")
+      emit("Number(__n)", "__n.to_string()")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+    _ => {
+      emit("Str(__s)", "__s")
+      sb.write_string("\{indent}_ => \{bad_ret}\n")
+    }
+  }
+}
+
+///|
+/// Render a pure-MoonBit native facade over `@CapSession.CapSession` for
+/// direct MoonBit callers (calling `session.dispatch` / `session.subscribe_ns`).
+pub fn render_mbt_native_facade(
+  ns : String,
+  doc : String,
+  types : Array[NamedType],
+  ops : Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)],
+  events : Array[EventSpec],
+  variadic_tails~ : Array[TypeDesc?] = [],
+  output_args~ : Array[Int32] = [],
+) -> String {
+  let prefix = mbt_ns_prefix(ns)
+  let ns_json = Json::string(ns).stringify()
+  let used_fns : Map[String, Bool] = Map([])
+  let sb = StringBuilder()
+  sb.write_string(
+    "// Generated pure-MoonBit native facade from the `\{ns}` CapTable (opraying/caps). Do not edit.\n",
+  )
+  write_mbt_doc(sb, doc)
+  for op_idx, op in ops {
+    let (op_name, args, ret, op_doc, hidden) = op
+    if hidden {
+      continue
+    }
+    let tail_ty = if op_idx < variadic_tails.length() {
+      variadic_tails[op_idx]
+    } else {
+      None
+    }
+    let out_arg = if op_idx < output_args.length() {
+      output_args[op_idx]
+    } else {
+      -1
+    }
+    let fn_name = unique_ident("\{prefix}_\{mbt_snake_case(op_name)}", used_fns)
+    let op_json = Json::string(op_name).stringify()
+    let (ret_is_opt, ret_inner) = unwrap_opt_type(ret, types)
+    let ret_inner_mbt = mbt_nonopt_type(ret_inner)
+    let ok_ret = if ret_is_opt { "\{ret_inner_mbt}?" } else { ret_inner_mbt }
+    sb.write_string("\n///|\n")
+    write_mbt_doc(sb, op_doc)
+    let used_params : Map[String, Bool] = Map([])
+    used_params["session"] = true
+    let sig_params : Array[String] = ["session : @CapSession.CapSession"]
+    let arg_names : Array[String] = []
+    let arg_infos : Array[(Bool, TypeDesc, Bool)] = []
+    let mut out_param_name : String? = None
+    let mut out_param_opt = false
+    for i, a in args {
+      let (is_opt, inner_ty) = unwrap_opt_type(a.1, types)
+      let pname = unique_ident(mbt_safe_ident(a.0), used_params)
+      let is_output = i == out_arg
+      let base_mty = if is_output {
+        "FixedArray[Byte]"
+      } else {
+        mbt_nonopt_type(inner_ty)
+      }
+      let mty = if is_opt { "\{base_mty}?" } else { base_mty }
+      sig_params.push("\{pname} : \{mty}")
+      arg_names.push(pname)
+      arg_infos.push((is_opt, inner_ty, is_output))
+      if is_output {
+        out_param_name = Some(pname)
+        out_param_opt = is_opt
+      }
+    }
+    let mut rest_info : (String, TypeDesc)? = None
+    if tail_ty is Some(raw_tail) {
+      let (_, tail_inner) = unwrap_opt_type(raw_tail, types)
+      let tail_mbt = mbt_nonopt_type(tail_inner)
+      let rest_name = unique_ident("rest", used_params)
+      sig_params.push("\{rest_name} : Array[\{tail_mbt}]")
+      rest_info = Some((rest_name, tail_inner))
+    }
+    sb.write_string(
+      "pub fn \{fn_name}(\{sig_params.join(", ")}) -> Result[\{ok_ret}, @HostValue.HostError] {\n",
+    )
+    sb.write_string("  let __args : Array[@HostValue.HostArg] = [\n")
+    for i, pname in arg_names {
+      let (is_opt, inner_ty, is_output) = arg_infos[i]
+      if is_output {
+        sb.write_string("    @HostValue.HostArg::Undef,\n")
+      } else if is_opt {
+        let some_expr = native_arg_expr(inner_ty, "__v")
+        sb.write_string(
+          "    match \{pname} {\n      Some(__v) => \{some_expr}\n      None => @HostValue.HostArg::Undef\n    },\n",
+        )
+      } else {
+        sb.write_string("    \{native_arg_expr(inner_ty, pname)},\n")
+      }
+    }
+    sb.write_string("  ]\n")
+    if rest_info is Some((rest_name, tail_inner)) {
+      let item_expr = native_arg_expr(tail_inner, "__item")
+      sb.write_string(
+        "  for __item in \{rest_name} {\n    __args.push(\{item_expr})\n  }\n",
+      )
+    }
+    match out_param_name {
+      Some(dest_name) =>
+        if out_param_opt {
+          sb.write_string(
+            "  let __out_opt : @CapTable.OutputBuffer? = match \{dest_name} {\n",
+          )
+          sb.write_string("    Some(__d) =>\n")
+          sb.write_string("      Some({\n")
+          sb.write_string("        byte_length: fn() { Ok(__d.length()) },\n")
+          sb.write_string("        write: fn(__data) {\n")
+          sb.write_string("          if __data.length() > __d.length() {\n")
+          sb.write_string(
+            "            return Err(\"output buffer overflow\")\n",
+          )
+          sb.write_string("          }\n")
+          sb.write_string(
+            "          for __i = 0; __i < __data.length(); __i = __i + 1 {\n",
+          )
+          sb.write_string("            __d[__i] = __data[__i]\n")
+          sb.write_string("          }\n")
+          sb.write_string("          Ok(__data.length())\n")
+          sb.write_string("        },\n")
+          sb.write_string("      })\n")
+          sb.write_string("    None => None\n")
+          sb.write_string("  }\n")
+          sb.write_string(
+            "  match session.dispatch_ordinal_with_output(\{ns_json}, \{op_idx}, __args, __out_opt) {\n",
+          )
+        } else {
+          sb.write_string("  let __out_buf : @CapTable.OutputBuffer = {\n")
+          sb.write_string(
+            "    byte_length: fn() { Ok(\{dest_name}.length()) },\n",
+          )
+          sb.write_string("    write: fn(__data) {\n")
+          sb.write_string(
+            "      if __data.length() > \{dest_name}.length() {\n",
+          )
+          sb.write_string("        return Err(\"output buffer overflow\")\n")
+          sb.write_string("      }\n")
+          sb.write_string(
+            "      for __i = 0; __i < __data.length(); __i = __i + 1 {\n",
+          )
+          sb.write_string("        \{dest_name}[__i] = __data[__i]\n")
+          sb.write_string("      }\n")
+          sb.write_string("      Ok(__data.length())\n")
+          sb.write_string("    },\n")
+          sb.write_string("  }\n")
+          sb.write_string(
+            "  match session.dispatch_ordinal_with_output(\{ns_json}, \{op_idx}, __args, Some(__out_buf)) {\n",
+          )
+        }
+      None =>
+        sb.write_string(
+          "  match session.dispatch(\{ns_json}, \{op_json}, __args) {\n",
+        )
+    }
+    sb.write_string("    Err(__e) => Err(__e)\n")
+    sb.write_string("    Ok(__ret) =>\n")
+    sb.write_string("      match __ret {\n")
+    if ret_is_opt {
+      sb.write_string("        Undef | Null => Ok(None)\n")
+      write_native_ret_decode(
+        sb, ns, op_name, ret_inner, types, "        ", true,
+      )
+    } else {
+      write_native_ret_decode(
+        sb, ns, op_name, ret_inner, types, "        ", false,
+      )
+    }
+    sb.write_string("      }\n")
+    sb.write_string("  }\n")
+    sb.write_string("}\n")
+  }
+  for ev in events {
+    let fn_name = unique_ident(
+      "\{prefix}_on_\{mbt_snake_case(ev.channel)}_event",
+      used_fns,
+    )
+    let ch_json = Json::string(ev.channel).stringify()
+    sb.write_string("\n///|\n")
+    let ev_doc = if ev.doc == "" {
+      "Subscribe to `\{ev.channel}` JSON event payloads; returns the unsubscribe function."
+    } else {
+      ev.doc + "\nReceives JSON-encoded event payload strings."
+    }
+    write_mbt_doc(sb, ev_doc)
+    sb.write_string(
+      "pub fn \{fn_name}(\n  session : @CapSession.CapSession,\n  cb : (String) -> Unit,\n  replay_backlog~ : Bool = true,\n) -> () -> Unit {\n",
+    )
+    sb.write_string(
+      "  session.subscribe_ns(\{ns_json}, \{ch_json}, fn(__ev) { cb(__ev.stringify()) }, replay_backlog~)\n",
+    )
+    sb.write_string("}\n")
+  }
+  sb.to_string()
+}
+
+///|
 /// Generate a MoonBit `--target js` guest facade for this capability table.
 pub fn[H] CapTable::to_mbt_js_facade(
   self : CapTable[H],
@@ -567,6 +835,26 @@ pub fn[H] CapTable::to_mbt_js_facade(
     op_meta,
     self.events,
     zero_copy_input_bytes~,
+    variadic_tails~,
+    output_args~,
+  )
+}
+
+///|
+/// Generate a pure-MoonBit native facade over `@CapSession.CapSession` for
+/// this capability table.
+pub fn[H] CapTable::to_mbt_native_facade(self : CapTable[H]) -> String {
+  let op_meta = self.ops.map(fn(op) {
+    (op.name, op.args, op.ret, op.doc, op.hidden)
+  })
+  let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
+  let output_args = self.ops.map(fn(op) { op.output_arg })
+  render_mbt_native_facade(
+    self.ns,
+    self.doc,
+    self.types,
+    op_meta,
+    self.events,
     variadic_tails~,
     output_args~,
   )

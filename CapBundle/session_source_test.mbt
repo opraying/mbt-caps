@@ -8,15 +8,12 @@ priv struct BundleMockTransport {
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_get(
-  self,
-  k,
-) {
+impl @CapSession.KvStorageDriver for BundleMockTransport with fn kv_get(self, k) {
   self.kv.get(k)
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_set(
+impl @CapSession.KvStorageDriver for BundleMockTransport with fn kv_set(
   self,
   k,
   v,
@@ -25,7 +22,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_set(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_remove(
+impl @CapSession.KvStorageDriver for BundleMockTransport with fn kv_remove(
   self,
   k,
 ) {
@@ -33,21 +30,19 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_remove(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_clear(
-  self,
-) {
+impl @CapSession.KvStorageDriver for BundleMockTransport with fn kv_clear(self) {
   self.kv.clear()
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn kv_keys(self) {
+impl @CapSession.KvStorageDriver for BundleMockTransport with fn kv_keys(self) {
   let out : Array[String] = []
   self.kv.each(fn(k, _) { out.push(k) })
   out
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn secret_get(
+impl @CapSession.SecretStoreDriver for BundleMockTransport with fn secret_get(
   self,
   k,
 ) {
@@ -55,7 +50,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn secret_get(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn secret_set(
+impl @CapSession.SecretStoreDriver for BundleMockTransport with fn secret_set(
   self,
   k,
   v,
@@ -65,7 +60,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn secret_set(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn secret_delete(
+impl @CapSession.SecretStoreDriver for BundleMockTransport with fn secret_delete(
   self,
   k,
 ) {
@@ -75,7 +70,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn secret_delete(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_start(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn net_start(
   _self,
   _m,
   _b,
@@ -84,9 +79,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_start(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_poll(
-  self,
-) {
+impl @CapSession.NetIoDriver for BundleMockTransport with fn net_poll(self) {
   if self.net_polled.val {
     None
   } else {
@@ -96,7 +89,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_poll(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_take_buffer(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn net_take_buffer(
   _self,
   h,
 ) {
@@ -108,29 +101,21 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_take_buffe
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_cancel(
-  _self,
-  _h,
-) {
-  ()
-}
-
-///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn net_last_error(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn net_last_error(
   _self,
 ) {
   ""
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn has_pending_io(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn has_pending_io(
   _self,
 ) {
   true
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_open(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn io_open(
   _self,
   _k,
   _u,
@@ -140,7 +125,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_open(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_send_text(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn io_send_text(
   _self,
   _h,
   _t,
@@ -149,7 +134,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_send_text(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_send_bytes(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn io_send_bytes(
   _self,
   _h,
   _b,
@@ -158,7 +143,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_send_bytes(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_close(
+impl @CapSession.NetIoDriver for BundleMockTransport with fn io_close(
   _self,
   _h,
   _c,
@@ -168,9 +153,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_close(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_poll(
-  self,
-) {
+impl @CapSession.NetIoDriver for BundleMockTransport with fn io_poll(self) {
   if self.io_polled.val {
     None
   } else {
@@ -180,18 +163,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_poll(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_consume(
-  _self,
-  _r,
-) {
-  ()
-}
-
-///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_bytes(
-  _self,
-  id,
-) {
+impl @CapSession.NetIoDriver for BundleMockTransport with fn io_bytes(_self, id) {
   if id == 9 {
     Some(b"IO-OK")
   } else {
@@ -200,7 +172,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn io_bytes(
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_open(
+impl @CapSession.FilePanelDriver for BundleMockTransport with fn file_panel_open(
   _self,
   _m,
 ) {
@@ -208,7 +180,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_ope
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_save(
+impl @CapSession.FilePanelDriver for BundleMockTransport with fn file_panel_save(
   _self,
   _m,
 ) {
@@ -216,14 +188,14 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_sav
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_info(
+impl @CapSession.FilePanelDriver for BundleMockTransport with fn file_panel_info(
   _self,
 ) {
   "ready"
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_read_bytes(
+impl @CapSession.FilePanelDriver for BundleMockTransport with fn file_panel_read_bytes(
   _self,
   _i,
   _o,
@@ -233,7 +205,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_rea
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_write(
+impl @CapSession.FilePanelDriver for BundleMockTransport with fn file_panel_write(
   _self,
   _i,
   _o,
@@ -243,7 +215,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_wri
 }
 
 ///|
-impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_poll_done(
+impl @CapSession.FilePanelDriver for BundleMockTransport with fn file_panel_poll_done(
   self,
 ) {
   let out = self.panel_done.val
@@ -252,7 +224,7 @@ impl @CapSession.CoreCapTransport for BundleMockTransport with fn file_panel_pol
 }
 
 ///|
-test "NativeCapBundle implements CapSessionSource across transport and fine-grained drivers" {
+test "NativeCapBundle implements CapSessionSource with fine-grained drivers" {
   let transport : BundleMockTransport = {
     kv: Map([]),
     secrets: Map([]),
@@ -261,14 +233,17 @@ test "NativeCapBundle implements CapSessionSource across transport and fine-grai
     panel_done: { val: Some("ready"), },
   }
   let base = @bundle.NativeCapBundle::memory()
-  let bundle : @bundle.NativeCapBundle = { ..base, transport: Some(transport), }
+  let bundle : @bundle.NativeCapBundle = {
+    ..base,
+    kv_storage: Some(transport),
+    secret_store: Some(transport),
+    net_io: Some(transport),
+    file_panel: Some(transport),
+  }
   let s = @CapSession.CapSession::new(bundle)
   assert_eq(s.mounts().length(), 23)
   let dts = s.to_host_caps_dts()
-  for
-    ns in [
-      "origin", "defaults", "secrets", "net", "io", "files", "ecosystem",
-    ] {
+  for ns in ["origin", "defaults", "secrets", "net", "io", "files", "ecosystem"] {
     assert_true(dts.contains("export declare namespace \{ns} {"))
   }
 
@@ -353,14 +328,14 @@ test "CoreCapHooks::from_drivers does not steal files completion from CapSession
   let core = @bundle.CoreCapHooks::from_drivers(
     kv~,
     secrets=sec,
-    net_io=(BundleMockTransport::{
-      kv: Map([]),
-      secrets: Map([]),
-      net_polled: Ref(true),
-      io_polled: Ref(true),
-      panel_done: Ref(None),
-    } : &@CapSession.CoreCapTransport)
-      |> @bundle.transport_as_net_io,
+    net_io=(
+      BundleMockTransport::{
+        kv: Map([]),
+        secrets: Map([]),
+        net_polled: Ref(true),
+        io_polled: Ref(true),
+        panel_done: Ref(None),
+      } : &@CapSession.NetIoDriver),
     file_panel=panel,
     clipboard=@caps_clipboard.MemoryClipboardDriver::new(),
     sys_info=fn() {
@@ -385,10 +360,7 @@ test "CoreCapHooks::from_drivers does not steal files completion from CapSession
   let s = @CapSession.CapSession::new(bundle)
   let seen : Array[String] = []
   let unsub = s.subscribe("filePanel", fn(pl) { seen.push(pl.stringify()) })
-  assert_eq(
-    s.dispatch("files", "open", [Undef]),
-    Ok(Str("{\"opened\":true}")),
-  )
+  assert_eq(s.dispatch("files", "open", [Undef]), Ok(Str("{\"opened\":true}")))
   // Simulate CapsHermes frame begin order: poll_tasks() runs BEFORE pump_subscribers().
   s.poll_tasks()
   ignore(s.pump_subscribers())
@@ -403,9 +375,91 @@ test "CoreCapHooks::from_drivers does not steal files completion from CapSession
   // NativeCapBundle::memory() falls back to DialogBackedFilePanel when file_panel is None.
   let mem_dlg = @caps_desktop_io.MemoryDialogDriver::new()
   mem_dlg.push_response(Cancelled)
-  let mem_bundle = { ..@bundle.NativeCapBundle::memory(), dialog: mem_dlg }
+  let mem_bundle = { ..@bundle.NativeCapBundle::memory(), dialog: mem_dlg, }
   let ms = @CapSession.CapSession::new(mem_bundle)
   assert_eq(ms.dispatch("files", "open", [Undef]), Ok(Str("{\"opened\":true}")))
   assert_eq(ms.dispatch("files", "info", []), Ok(Str("cancelled")))
   ms.close()
+}
+
+///|
+test "NativeCapBundle::file_panel_factory isolates picked files and wakes per CapSession" {
+  let dlg = @caps_desktop_io.MemoryDialogDriver::new()
+  dlg.push_response(Paths(["/doc/alpha.txt"]))
+  dlg.push_response(Paths(["/doc/beta.txt"]))
+  let bundle : @bundle.NativeCapBundle = {
+    ..@bundle.NativeCapBundle::memory(),
+    dialog: dlg,
+    file_panel_factory: Some(fn(wake) {
+      @CapSession.DialogBackedFilePanel::new(
+        dlg,
+        open_picked=fn(path, _save) {
+          Ok(
+            @caps_desktop_io.PickedFile::from_bytes(
+              name=path,
+              path~,
+              if path == "/doc/alpha.txt" {
+                b"ALPHA"
+              } else {
+                b"BETA"
+              },
+            ),
+          )
+        },
+        wake~,
+      )
+    }),
+  }
+  let wakes_a = Ref(0)
+  let wakes_b = Ref(0)
+  let sess_a = @CapSession.CapSession::new(
+    bundle,
+    scope=@CapSession.SessionScope::new(wake=fn() { wakes_a.val += 1 }),
+  )
+  let sess_b = @CapSession.CapSession::new(
+    bundle,
+    scope=@CapSession.SessionScope::new(wake=fn() { wakes_b.val += 1 }),
+  )
+  assert_eq(
+    sess_a.dispatch("files", "open", [Undef]),
+    Ok(Str("{\"opened\":true}")),
+  )
+  assert_eq((wakes_a.val, wakes_b.val), (1, 0))
+  assert_eq(
+    sess_b.dispatch("files", "open", [Undef]),
+    Ok(Str("{\"opened\":true}")),
+  )
+  assert_eq((wakes_a.val, wakes_b.val), (1, 1))
+  assert_eq(
+    sess_a.dispatch("files", "readBytes", [
+      Number(0.0),
+      Number(0.0),
+      Number(5.0),
+    ]),
+    Ok(ExternalBytes(b"ALPHA")),
+  )
+  assert_eq(
+    sess_b.dispatch("files", "readBytes", [
+      Number(0.0),
+      Number(0.0),
+      Number(4.0),
+    ]),
+    Ok(ExternalBytes(b"BETA")),
+  )
+  // Closing Session B must NOT clear Session A's picked files.
+  sess_b.close()
+  assert_true(sess_b.dispatch("files", "info", []) is Err({ code: Closed, .. }))
+  match sess_a.dispatch("files", "info", []) {
+    Ok(Str(info)) => assert_true(info.contains("/doc/alpha.txt"))
+    _ => fail("expected Session A picked file info to remain intact")
+  }
+  assert_eq(
+    sess_a.dispatch("files", "readBytes", [
+      Number(0.0),
+      Number(0.0),
+      Number(5.0),
+    ]),
+    Ok(ExternalBytes(b"ALPHA")),
+  )
+  sess_a.close()
 }

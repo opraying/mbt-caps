@@ -162,13 +162,7 @@ fn disk_picked_file(
       if ops.read_at is Some(read_at_fn) {
         return match read_at_fn(path, offset, max) {
           Ok((raw, _)) =>
-            Ok(
-              if raw.length() > max {
-                raw[:max].to_owned()
-              } else {
-                raw
-              },
-            )
+            Ok(if raw.length() > max { raw[:max].to_owned() } else { raw })
           Err(e) => Err(@DesktopIo.DesktopIoError::DriverError(e))
         }
       }
@@ -384,9 +378,7 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_save(
 }
 
 ///|
-pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_info(
-  self,
-) {
+pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_info(self) {
   if self.status != "ready" {
     return self.status
   }
@@ -413,10 +405,10 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_read_bytes
   offset,
   length,
 ) {
-  if index < 0 || index >= self.picked.length() || offset < 0 || length <= 0 {
+  if index < 0 || index >= self.picked.length() || offset < 0L || length <= 0 {
     return b""
   }
-  match (self.picked[index].read_bytes)(offset.to_int64(), length) {
+  match (self.picked[index].read_bytes)(offset, length) {
     Ok(b) => b
     Err(_) => b""
   }
@@ -429,10 +421,10 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_write(
   offset,
   data,
 ) {
-  if index < 0 || index >= self.picked.length() || offset < 0 {
+  if index < 0 || index >= self.picked.length() || offset < 0L {
     return -1
   }
-  match (self.picked[index].write_bytes)(offset.to_int64(), data) {
+  match (self.picked[index].write_bytes)(offset, data) {
     Ok(n) => n
     Err(_) => -1
   }

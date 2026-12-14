@@ -20,6 +20,8 @@ pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
 
 pub fn render_mbt_js_facade(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], zero_copy_input_bytes? : Bool, variadic_tails? : Array[TypeDesc?], output_args? : Array[Int32]) -> String
 
+pub fn render_mbt_native_facade(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], variadic_tails? : Array[TypeDesc?], output_args? : Array[Int32]) -> String
+
 pub fn render_namespace_dts(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], variadic_tails? : Array[TypeDesc?]) -> String
 
 pub fn ts_host_prop_key(String) -> String
@@ -51,6 +53,7 @@ pub fn[H] CapTable::new(String, Array[OpSpec[H]], events? : Array[EventSpec], ty
 pub fn[H] CapTable::op_index(Self[H], String) -> Int32?
 pub fn[H] CapTable::to_dts(Self[H]) -> String
 pub fn[H] CapTable::to_mbt_js_facade(Self[H], zero_copy_input_bytes? : Bool) -> String
+pub fn[H] CapTable::to_mbt_native_facade(Self[H]) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum EventKind {

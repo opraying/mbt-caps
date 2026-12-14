@@ -112,9 +112,7 @@ pub let secrets_slot : @CapMount.CapSlot[SecretsCapHost] = @CapMount.CapSlot::ne
 
 ///|
 /// Built-in typed slot for the per-session `net` HTTP transport host.
-pub let net_slot : @CapMount.CapSlot[NetCapHost] = @CapMount.CapSlot::new(
-  "net",
-)
+pub let net_slot : @CapMount.CapSlot[NetCapHost] = @CapMount.CapSlot::new("net")
 
 ///|
 /// Built-in typed slot for the per-session `io` socket transport host.
@@ -190,6 +188,7 @@ pub(all) struct SessionScope {
   primary_window : PrimaryWindowHooks?
   wake : () -> Unit
   monotonic_nanos : () -> Int64
+  allowed_caps : Array[String]?
 }
 
 ///|
@@ -202,6 +201,7 @@ pub fn SessionScope::new(
   primary_window? : PrimaryWindowHooks,
   wake~ : () -> Unit = fn() { () },
   monotonic_nanos~ : () -> Int64 = fn() { 0L },
+  allowed_caps~ : Array[String]? = None,
 ) -> SessionScope {
   let sid = match session_id {
     Some(id) => id
@@ -219,6 +219,7 @@ pub fn SessionScope::new(
     primary_window,
     wake,
     monotonic_nanos,
+    allowed_caps: allowed_caps.map(fn(xs) { xs.copy() }),
   }
 }
 
@@ -426,6 +427,15 @@ pub fn[H] CapSession::try_mount(
 }
 
 ///|
+/// Whether capability namespace `ns` is permitted by `scope.allowed_caps`.
+pub fn CapSession::is_cap_allowed(self : CapSession, ns : String) -> Bool {
+  match self.scope.allowed_caps {
+    Some(allowlist) => allowlist.contains(ns)
+    None => true
+  }
+}
+
+///|
 /// Validate namespace format (`validate_cap_ns`), reject duplicate namespaces
 /// unless `replace=true`, and mount `cap`.
 pub fn CapSession::try_mount_erased(
@@ -440,6 +450,9 @@ pub fn CapSession::try_mount_erased(
     Ok(_) => ()
     Err(e) => return Err(e)
   }
+  if !self.is_cap_allowed(cap.ns) {
+    return Err("capability not allowed by session scope: \{cap.ns}")
+  }
   if !replace && self.mounts_by_ns.contains(cap.ns) {
     return Err("capability already registered: \{cap.ns}")
   }
@@ -453,7 +466,7 @@ pub fn CapSession::mount_erased(
   self : CapSession,
   cap : @CapMount.AnyMountedCap,
 ) -> Unit {
-  if self.closed {
+  if self.closed || !self.is_cap_allowed(cap.ns) {
     return
   }
   match self.mounts_by_ns.get(cap.ns) {
@@ -1185,4 +1198,13 @@ pub fn CapSession::to_mbt_js_facades(
   self
   .mounts()
   .map(fn(m) { (m.ns, m.to_mbt_js_facade(zero_copy_input_bytes~)) })
+}
+
+///|
+/// Render `(ns, source)` pure-MoonBit native facades over `@CapSession.CapSession`
+/// for all mounted capabilities in deterministic mount order.
+pub fn CapSession::to_mbt_native_facades(
+  self : CapSession,
+) -> Array[(String, String)] {
+  self.mounts().map(fn(m) { (m.ns, m.to_mbt_native_facade()) })
 }

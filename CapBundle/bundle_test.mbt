@@ -356,3 +356,240 @@ test "NativeCapBundle mounts Wave 6 companion host across default, memory, and n
   assert_eq(inbox.length(), 1)
   assert_eq(inbox[0].text, "sync")
 }
+
+///|
+test "NativeCapBundle::dispatch_service_op unlocks real ops for iap, location, bluetooth, nfc, and speech" {
+  let iap_drv = @caps_iap.MemoryIapDriver::new(available=true)
+  iap_drv.register_product({
+    id: "pro.unlock",
+    title: "Pro Unlock",
+    description: "Lifetime pro",
+    formatted_price: "$9.99",
+    price_micros: 9990000L,
+    currency_code: "USD",
+    kind: @caps_iap.IapProductKind::NonConsumable,
+  })
+  let loc_drv = @caps_location.MemoryLocationDriver::new(
+    supported=true,
+    initial=Some(
+      @caps_location.Coordinates::new(37.7749, -122.4194, timestamp_ms=1000L),
+    ),
+  )
+  loc_drv.register_geocode(37.7749, -122.4194, {
+    name: "City Hall",
+    locality: "San Francisco",
+    region: "CA",
+    country: "US",
+    postal_code: "94102",
+  })
+  let ble_drv = @caps_bluetooth.MemoryBleDriver::new(powered_on=true)
+  ble_drv.add_peripheral(
+    {
+      id: "dev-1",
+      name: "Sensor",
+      rssi: -50,
+      service_uuids: ["180d"],
+      connectable: true,
+    },
+    [
+      {
+        uuid: "180d",
+        characteristics: [
+          {
+            uuid: "2a37",
+            properties: @caps_bluetooth.BLE_PROP_READ |
+            @caps_bluetooth.BLE_PROP_WRITE,
+            value: b"\x01\x02",
+          },
+        ],
+      },
+    ],
+  )
+  let nfc_drv = @caps_nfc.MemoryNfcDriver::new(available=true)
+  nfc_drv.register_tag({
+    uid_hex: "04AABBCC",
+    techs: ["Ndef"],
+    records: [],
+    writable: true,
+    max_bytes: 128,
+  })
+  let b : @bundle.NativeCapBundle = {
+    ..@bundle.NativeCapBundle::memory(),
+    iap: iap_drv,
+    location: loc_drv,
+    bluetooth: ble_drv,
+    nfc: nfc_drv,
+  }
+
+  // iap
+  assert_true(
+    b
+    .dispatch_service_op(
+      "iap", "query_products", "{\"ids\":[\"pro.unlock\"],\"kind\":\"non_consumable\"}",
+    )
+    .contains("Pro Unlock"),
+  )
+  let purch = b.dispatch_service_op(
+    "iap", "launch_purchase", "{\"productId\":\"pro.unlock\"}",
+  )
+  assert_true(purch.contains("mem_tok_1"))
+  assert_eq(
+    b.dispatch_service_op(
+      "iap", "acknowledge_purchase", "{\"purchaseToken\":\"mem_tok_1\"}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_true(
+    b
+    .dispatch_service_op("iap", "restore_purchases", "{}")
+    .contains("pro.unlock"),
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "iap", "can_use_wallet_pay", "{\"networks\":[\"visa\"]}",
+    )
+    .contains("\"supported\":true"),
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "iap", "present_wallet_pay", "{\"merchantId\":\"m.test\",\"countryCode\":\"US\",\"currencyCode\":\"USD\",\"lineItems\":[{\"label\":\"Pro\",\"amountMinor\":999}]}",
+    )
+    .contains("\"status\":\"authorized\""),
+  )
+  assert_eq(
+    b.dispatch_service_op("iap", "bogus", "{}"),
+    "{\"ok\":false,\"error\":\"unknown_op\"}",
+  )
+
+  // location
+  assert_true(
+    b.dispatch_service_op("location", "locate", "{}").contains("37.7749"),
+  )
+  assert_true(
+    b
+    .dispatch_service_op("location", "start_watch", "{}")
+    .contains("\"watchId\":1"),
+  )
+  assert_eq(
+    b.dispatch_service_op("location", "stop_watch", "{\"watchId\":1}"),
+    "{\"ok\":true}",
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "location", "add_geofence", "{\"id\":\"hq\",\"lat\":37.7749,\"lon\":-122.4194,\"radiusM\":100}",
+    )
+    .contains("\"added\":true"),
+  )
+  assert_true(
+    b
+    .dispatch_service_op("location", "remove_geofence", "{\"id\":\"hq\"}")
+    .contains("\"removed\":true"),
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "location", "reverse_geocode", "{\"lat\":37.7749,\"lon\":-122.4194}",
+    )
+    .contains("San Francisco"),
+  )
+  assert_eq(
+    b.dispatch_service_op("location", "bogus", "{}"),
+    "{\"ok\":false,\"error\":\"unknown_op\"}",
+  )
+
+  // bluetooth
+  assert_true(
+    b
+    .dispatch_service_op(
+      "bluetooth", "start_scan", "{\"serviceUuids\":[\"180d\"]}",
+    )
+    .contains("dev-1"),
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "connect", "{\"peripheralId\":\"dev-1\"}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "bluetooth", "read_characteristic", "{\"peripheralId\":\"dev-1\",\"serviceUuid\":\"180d\",\"characteristicUuid\":\"2a37\"}",
+    )
+    .contains("[1,2]"),
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "write_characteristic", "{\"peripheralId\":\"dev-1\",\"serviceUuid\":\"180d\",\"characteristicUuid\":\"2a37\",\"value\":[9,8]}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_eq(
+    b.dispatch_service_op("bluetooth", "stop_scan", "{}"),
+    "{\"ok\":true}",
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "disconnect", "{\"peripheralId\":\"dev-1\"}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_eq(
+    b.dispatch_service_op("bluetooth", "bogus", "{}"),
+    "{\"ok\":false,\"error\":\"unknown_op\"}",
+  )
+
+  // nfc
+  assert_true(
+    b
+    .dispatch_service_op("nfc", "start_session", "{\"alertMessage\":\"Tap\"}")
+    .contains("\"started\":true"),
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "nfc", "write_ndef", "{\"uidHex\":\"04AABBCC\",\"records\":[{\"kind\":\"text\",\"lang\":\"en\",\"text\":\"hi\"}]}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "nfc", "transceive_apdu", "{\"uidHex\":\"04AABBCC\",\"apdu\":[0,164,4,0]}",
+    )
+    .contains("[144,0]"),
+  )
+  assert_eq(b.dispatch_service_op("nfc", "stop_session", "{}"), "{\"ok\":true}")
+  assert_eq(
+    b.dispatch_service_op("nfc", "bogus", "{}"),
+    "{\"ok\":false,\"error\":\"unknown_op\"}",
+  )
+
+  // speech
+  assert_true(
+    b
+    .dispatch_service_op("speech", "voices", "{\"locale\":\"ja\"}")
+    .contains("mem-ja-jp"),
+  )
+  assert_eq(
+    b.dispatch_service_op("speech", "start_stt", "{\"locale\":\"en-US\"}"),
+    "{\"ok\":true}",
+  )
+  assert_eq(b.dispatch_service_op("speech", "stop_stt", "{}"), "{\"ok\":true}")
+  assert_eq(
+    b.dispatch_service_op(
+      "speech", "speak", "{\"text\":\"Hello\",\"voiceId\":\"mem-en-us\"}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_eq(
+    b.dispatch_service_op("speech", "stop_speaking", "{}"),
+    "{\"ok\":true}",
+  )
+  assert_eq(
+    b.dispatch_service_op("speech", "bogus", "{}"),
+    "{\"ok\":false,\"error\":\"unknown_op\"}",
+  )
+}

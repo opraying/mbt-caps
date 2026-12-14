@@ -5,14 +5,9 @@ pub using @CapSession {
   trait SecretStoreDriver,
   trait NetIoDriver,
   trait FilePanelDriver,
-  trait CoreCapTransport,
   type MemoryKvStorageDriver,
   type MemorySecretStoreDriver,
   type DialogBackedFilePanel,
-  transport_as_kv,
-  transport_as_secrets,
-  transport_as_net_io,
-  transport_as_file_panel,
 }
 
 ///|
@@ -125,34 +120,6 @@ pub fn CoreCapHooks::from_drivers(
       }
     },
   }
-}
-
-///|
-/// Build a standard `CoreCapHooks` backed directly by a `CoreCapTransport` and
-/// a real `ClipboardDriver`, eliminating ~80 lines of duplicated closure wiring
-/// in every platform's `cap_bundle.mbt`.
-pub fn CoreCapHooks::from_transport(
-  transport : &CoreCapTransport,
-  clipboard~ : &@caps_clipboard.ClipboardDriver,
-  sys_info~ : () -> AppSysInfo,
-  dirty_ref~ : Ref[Bool] = { val: false, },
-  wake_fn~ : () -> Unit = fn() { () },
-  enable_file_panel~ : Bool = true,
-) -> CoreCapHooks {
-  CoreCapHooks::from_drivers(
-    kv=transport_as_kv(transport),
-    secrets=transport_as_secrets(transport),
-    net_io=transport_as_net_io(transport),
-    file_panel?=if enable_file_panel {
-      Some(transport_as_file_panel(transport))
-    } else {
-      None
-    },
-    clipboard~,
-    sys_info~,
-    dirty_ref~,
-    wake_fn~,
-  )
 }
 
 ///|
