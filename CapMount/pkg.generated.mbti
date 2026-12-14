@@ -11,10 +11,19 @@ import {
 // Values
 pub fn render_host_caps_dts(ArrayView[AnyMountedCap], header? : String) -> String
 
+pub fn render_host_caps_dts_from_schemas(ArrayView[CapSchema], header? : String) -> String
+
 // Errors
 
 // Types and methods
+pub struct AnyCapDef {
+  schema : CapSchema
+  // private fields
+}
+pub fn AnyCapDef::instantiate(Self) -> AnyMountedCap
+
 pub struct AnyMountedCap {
+  schema : CapSchema
   ns : String
   version : String
   doc : String
@@ -65,6 +74,7 @@ pub(all) struct CapMount[H] {
   destroy : (H) -> Unit
   eager : Bool
 }
+pub fn[H] CapMount::def(Self[H], slot? : CapSlot[H]) -> AnyCapDef
 pub fn[H] CapMount::erase(Self[H], slot? : CapSlot[H]) -> AnyMountedCap
 pub fn[H] CapMount::instance(Self[H]) -> MountedCap[H]
 pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H) -> Unit)?, step_frame? : ((H) -> Bool)?, take_events? : (H) -> Array[CapEvent], has_pending? : (H) -> Bool, on_reload? : ReloadPolicy, reload_host? : ((H) -> Unit)?, destroy? : (H) -> Unit, eager? : Bool) -> Self[H]
@@ -79,6 +89,22 @@ pub(all) struct CapOpMeta {
   hidden : Bool
   output_arg : Int32
 }
+
+pub struct CapSchema {
+  ns : String
+  version : String
+  doc : String
+  types : Array[@CapTable.NamedType]
+  ops : Array[CapOpMeta]
+  events : Array[@CapTable.EventSpec]
+  eager : Bool
+  slot_id : Int32?
+}
+pub fn CapSchema::event(Self, String) -> @CapTable.EventSpec?
+pub fn CapSchema::op_names(Self) -> Array[String]
+pub fn CapSchema::op_outputs(Self) -> Array[Int32]
+pub fn CapSchema::to_dts(Self) -> String
+pub fn CapSchema::to_mbt_js_facade(Self, zero_copy_input_bytes? : Bool) -> String
 
 pub struct CapSlot[H] {
   ns : String

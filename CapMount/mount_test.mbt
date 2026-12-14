@@ -137,3 +137,44 @@ test "AnyMountedCap::to_dts, to_mbt_js_facade, and render_host_caps_dts support 
     ),
   )
 }
+
+///|
+test "CapMount::def exposes stateless CapSchema without calling make_host and spawns isolated hosts" {
+  let made = Ref(0)
+  let slot : @CapMount.CapSlot[Ref[Int32]] = @CapMount.CapSlot::new(
+    "com.acme.lazy",
+  )
+  let table : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
+    "com.acme.lazy",
+    [
+      @CapTable.OpSpec::new("inc", ret=Int, fn(h, _args) {
+        h.val += 1
+        Ok(Int(h.val))
+      }),
+    ],
+  )
+  let def = @CapMount.CapMount::new(
+    table,
+    make_host=fn() {
+      made.val += 1
+      Ref(0)
+    },
+  ).def(slot~)
+  assert_eq(made.val, 0)
+  assert_eq(def.schema.ns, "com.acme.lazy")
+  assert_eq(def.schema.op_names(), ["inc"])
+  assert_true(
+    def.schema.to_dts().contains("export declare namespace com__acme__lazy {"),
+  )
+  assert_eq(made.val, 0)
+
+  let inst1 = def.instantiate()
+  let inst2 = def.instantiate()
+  assert_eq(made.val, 0)
+  assert_eq((inst1.dispatch)("inc", []), Ok(Int(1)))
+  assert_eq((inst1.dispatch)("inc", []), Ok(Int(2)))
+  assert_eq((inst2.dispatch)("inc", []), Ok(Int(1)))
+  assert_eq(made.val, 2)
+  assert_eq(inst1.host(slot).unwrap().val, 2)
+  assert_eq(inst2.host(slot).unwrap().val, 1)
+}

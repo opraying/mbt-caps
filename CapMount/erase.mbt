@@ -67,9 +67,60 @@ pub(all) struct CapOpMeta {
 }
 
 ///|
+/// Pure static metadata of a capability contract without holding a live host `H`.
+pub struct CapSchema {
+  ns : String
+  version : String
+  doc : String
+  types : Array[@CapTable.NamedType]
+  ops : Array[CapOpMeta]
+  events : Array[@CapTable.EventSpec]
+  eager : Bool
+  slot_id : Int32?
+}
+
+///|
+pub fn CapSchema::op_names(self : CapSchema) -> Array[String] {
+  self.ops.map(fn(op) { op.name })
+}
+
+///|
+pub fn CapSchema::op_outputs(self : CapSchema) -> Array[Int32] {
+  self.ops.map(fn(op) { op.output_arg })
+}
+
+///|
+pub fn CapSchema::event(
+  self : CapSchema,
+  channel : String,
+) -> @CapTable.EventSpec? {
+  for ev in self.events {
+    if ev.channel == channel {
+      return Some(ev)
+    }
+  }
+  None
+}
+
+///|
+/// Stateless, multi-window-reusable capability definition carrying static
+/// `CapSchema` alongside an instance spawner (no live host allocated until `instantiate`).
+pub struct AnyCapDef {
+  schema : CapSchema
+  priv spawn : () -> AnyMountedCap
+}
+
+///|
+/// Instantiate a fresh live `AnyMountedCap` from this reusable definition.
+pub fn AnyCapDef::instantiate(self : AnyCapDef) -> AnyMountedCap {
+  (self.spawn)()
+}
+
+///|
 /// Type-erased live capability view shared by `CapSession` and `CapsHermes`
 /// so one `MountedCap[H]` instance serves typed native lookups and dynamic dispatch.
 pub struct AnyMountedCap {
+  schema : CapSchema
   ns : String
   version : String
   doc : String
@@ -104,13 +155,13 @@ pub struct AnyMountedCap {
 
 ///|
 pub fn AnyMountedCap::op_names(self : AnyMountedCap) -> Array[String] {
-  self.ops.map(fn(op) { op.name })
+  self.schema.op_names()
 }
 
 ///|
 /// Output-buffer argument index per op ordinal (`-1` when the op takes no output buffer).
 pub fn AnyMountedCap::op_outputs(self : AnyMountedCap) -> Array[Int32] {
-  self.ops.map(fn(op) { op.output_arg })
+  self.schema.op_outputs()
 }
 
 ///|
@@ -118,12 +169,7 @@ pub fn AnyMountedCap::event(
   self : AnyMountedCap,
   channel : String,
 ) -> @CapTable.EventSpec? {
-  for ev in self.events {
-    if ev.channel == channel {
-      return Some(ev)
-    }
-  }
-  None
+  self.schema.event(channel)
 }
 
 ///|
@@ -137,12 +183,8 @@ pub fn[H] AnyMountedCap::host(self : AnyMountedCap, slot : CapSlot[H]) -> H? {
 }
 
 ///|
-fn[H] build_any_mounted(
-  cap : MountedCap[H],
-  slot_id : Int32?,
-  host_dyn : (() -> CapDyn)?,
-) -> AnyMountedCap {
-  let t = cap.mount.table
+fn[H] build_cap_schema(mount : CapMount[H], slot_id : Int32?) -> CapSchema {
+  let t = mount.table
   let ops = t.ops.map(fn(op) -> CapOpMeta {
     {
       name: op.name,
@@ -161,8 +203,27 @@ fn[H] build_any_mounted(
     types: t.types,
     ops,
     events: t.events,
-    eager: cap.mount.eager,
+    eager: mount.eager,
     slot_id,
+  }
+}
+
+///|
+fn[H] build_any_mounted_with_schema(
+  schema : CapSchema,
+  cap : MountedCap[H],
+  host_dyn : (() -> CapDyn)?,
+) -> AnyMountedCap {
+  {
+    schema,
+    ns: schema.ns,
+    version: schema.version,
+    doc: schema.doc,
+    types: schema.types,
+    ops: schema.ops,
+    events: schema.events,
+    eager: schema.eager,
+    slot_id: schema.slot_id,
     is_live: fn() { cap.is_live() },
     ensure_live: fn() { ignore(cap.host()) },
     dispatch: fn(op, args) { cap.dispatch(op, args) },
@@ -178,6 +239,19 @@ fn[H] build_any_mounted(
     close: fn() { cap.close() },
     host_dyn,
   }
+}
+
+///|
+fn[H] build_any_mounted(
+  cap : MountedCap[H],
+  slot_id : Int32?,
+  host_dyn : (() -> CapDyn)?,
+) -> AnyMountedCap {
+  build_any_mounted_with_schema(
+    build_cap_schema(cap.mount, slot_id),
+    cap,
+    host_dyn,
+  )
 }
 
 ///|
@@ -200,21 +274,35 @@ pub fn[H] MountedCap::erase_untyped(self : MountedCap[H]) -> AnyMountedCap {
 }
 
 ///|
+/// Build a stateless, reusable `AnyCapDef` without calling `make_host`.
+pub fn[H] CapMount::def(
+  self : CapMount[H],
+  slot? : CapSlot[H],
+) -> AnyCapDef {
+  let slot_id = slot.map(fn(s) { s.id() })
+  let schema = build_cap_schema(self, slot_id)
+  {
+    schema,
+    spawn: fn() {
+      let inst = self.instance()
+      let host_dyn = slot.map(fn(s) { fn() { s.pack(inst.host()) } })
+      build_any_mounted_with_schema(schema, inst, host_dyn)
+    },
+  }
+}
+
+///|
 /// Instantiate a `MountedCap[H]` and erase it (with optional typed `slot`).
 pub fn[H] CapMount::erase(
   self : CapMount[H],
   slot? : CapSlot[H],
 ) -> AnyMountedCap {
-  let inst = self.instance()
-  match slot {
-    Some(s) => inst.erase(s)
-    None => inst.erase_untyped()
-  }
+  self.def(slot?).instantiate()
 }
 
 ///|
-/// Render the TypeScript `.d.ts` declaration block for this mounted capability.
-pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
+/// Render the TypeScript `.d.ts` declaration block for this schema.
+pub fn CapSchema::to_dts(self : CapSchema) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
@@ -230,9 +318,15 @@ pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
 }
 
 ///|
-/// Render a MoonBit `--target js` guest facade for this mounted capability.
-pub fn AnyMountedCap::to_mbt_js_facade(
-  self : AnyMountedCap,
+/// Render the TypeScript `.d.ts` declaration block for this mounted capability.
+pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
+  self.schema.to_dts()
+}
+
+///|
+/// Render a MoonBit `--target js` guest facade for this schema.
+pub fn CapSchema::to_mbt_js_facade(
+  self : CapSchema,
   zero_copy_input_bytes~ : Bool = false,
 ) -> String {
   let op_meta = self.ops.map(fn(op) {
@@ -251,10 +345,19 @@ pub fn AnyMountedCap::to_mbt_js_facade(
 }
 
 ///|
+/// Render a MoonBit `--target js` guest facade for this mounted capability.
+pub fn AnyMountedCap::to_mbt_js_facade(
+  self : AnyMountedCap,
+  zero_copy_input_bytes~ : Bool = false,
+) -> String {
+  self.schema.to_mbt_js_facade(zero_copy_input_bytes~)
+}
+
+///|
 /// Render a complete `host-caps.d.ts` file (namespaces + `HostCaps` + `globalThis.__host`)
-/// from any set of mounted capabilities.
-pub fn render_host_caps_dts(
-  mounts : ArrayView[AnyMountedCap],
+/// from static `CapSchema` descriptors without instantiating OS hosts.
+pub fn render_host_caps_dts_from_schemas(
+  schemas : ArrayView[CapSchema],
   header? : String,
 ) -> String {
   let sb = StringBuilder()
@@ -268,17 +371,17 @@ pub fn render_host_caps_dts(
         ),
       )
   }
-  for m in mounts {
+  for s in schemas {
     sb.write_string("\n")
-    sb.write_string(m.to_dts())
+    sb.write_string(s.to_dts())
   }
   sb.write_string(
     "\n/** The `__host` namespaces generated from CapTables; absent when the host does not serve one. */\n",
   )
   sb.write_string("export interface HostCaps {\n")
-  for m in mounts {
-    let key = @CapTable.ts_host_prop_key(m.ns)
-    let ident = @CapTable.ts_namespace_ident(m.ns)
+  for s in schemas {
+    let key = @CapTable.ts_host_prop_key(s.ns)
+    let ident = @CapTable.ts_namespace_ident(s.ns)
     sb.write_string("  \{key}?: typeof \{ident} | undefined;\n")
   }
   sb.write_string("}\n")
@@ -295,4 +398,17 @@ pub fn render_host_caps_dts(
     ),
   )
   sb.to_string()
+}
+
+///|
+/// Render a complete `host-caps.d.ts` file (namespaces + `HostCaps` + `globalThis.__host`)
+/// from any set of mounted capabilities.
+pub fn render_host_caps_dts(
+  mounts : ArrayView[AnyMountedCap],
+  header? : String,
+) -> String {
+  render_host_caps_dts_from_schemas(
+    mounts.map(fn(m) { m.schema }),
+    header?,
+  )
 }
