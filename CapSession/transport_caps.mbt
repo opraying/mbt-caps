@@ -1,7 +1,7 @@
 ///|
 /// Per-session `origin` / `defaults` key-value storage, locks, and metadata host.
 pub struct OriginCapHost {
-  priv transport : &@CapBundle.CoreCapTransport?
+  priv kv_driver : &@CapBundle.KvStorageDriver?
   priv core : @CapBundle.CoreCapHooks
   priv get_app_id : () -> String
   priv get_cpu_count : () -> Int32
@@ -14,13 +14,18 @@ pub struct OriginCapHost {
 
 ///|
 pub fn OriginCapHost::new(
+  kv_driver~ : &@CapBundle.KvStorageDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
   core~ : @CapBundle.CoreCapHooks = @CapBundle.CoreCapHooks::memory(),
   get_app_id~ : () -> String = fn() { "app" },
   get_cpu_count~ : () -> Int32 = fn() { 1 },
 ) -> OriginCapHost {
+  let resolved_kv : &@CapBundle.KvStorageDriver? = match kv_driver {
+    Some(d) => Some(d)
+    None => transport.map(@CapBundle.transport_as_kv)
+  }
   {
-    transport,
+    kv_driver: resolved_kv,
     core,
     get_app_id,
     get_cpu_count,
@@ -34,7 +39,7 @@ pub fn OriginCapHost::new(
 
 ///|
 fn OriginCapHost::kv_get(self : OriginCapHost, k : String) -> String? {
-  match self.transport {
+  match self.kv_driver {
     Some(t) => t.kv_get(k)
     None => (self.core.kv_get)(k)
   }
@@ -64,7 +69,7 @@ fn OriginCapHost::kv_set(
     }
   }
   self.kv.set(k, v)
-  match self.transport {
+  match self.kv_driver {
     Some(t) => t.kv_set(k, v)
     None => (self.core.kv_set)(k, v)
   }
@@ -74,7 +79,7 @@ fn OriginCapHost::kv_set(
 ///|
 fn OriginCapHost::kv_remove(self : OriginCapHost, k : String) -> Unit {
   self.kv.remove(k)
-  match self.transport {
+  match self.kv_driver {
     Some(t) => t.kv_remove(k)
     None => (self.core.kv_remove)(k)
   }
@@ -82,7 +87,7 @@ fn OriginCapHost::kv_remove(self : OriginCapHost, k : String) -> Unit {
 
 ///|
 fn OriginCapHost::kv_clear(self : OriginCapHost) -> Unit {
-  match self.transport {
+  match self.kv_driver {
     Some(t) => t.kv_clear()
     None => self.kv.each(fn(k, _) { (self.core.kv_remove)(k) })
   }
@@ -91,7 +96,7 @@ fn OriginCapHost::kv_clear(self : OriginCapHost) -> Unit {
 
 ///|
 fn OriginCapHost::kv_keys(self : OriginCapHost) -> Array[String] {
-  match self.transport {
+  match self.kv_driver {
     Some(t) => t.kv_keys()
     None => {
       let out : Array[String] = []
@@ -254,7 +259,7 @@ pub fn defaults_cap_table() -> @CapTable.CapTable[OriginCapHost] {
           let k = "defaults:" + @HostValue.arg_str(args, 0)
           let v = @HostValue.arg_str(args, 1)
           h.kv.set(k, v)
-          match h.transport {
+          match h.kv_driver {
             Some(t) => t.kv_set(k, v)
             None => (h.core.kv_set)(k, v)
           }
@@ -293,17 +298,22 @@ pub fn defaults_cap_mount(
 }
 
 ///|
-/// Per-session `secrets` host delegating to `CoreCapTransport` or in-memory map.
+/// Per-session `secrets` host delegating to `SecretStoreDriver` or in-memory map.
 pub struct SecretsCapHost {
-  priv transport : &@CapBundle.CoreCapTransport?
+  priv driver : &@CapBundle.SecretStoreDriver?
   priv mem : Map[String, String]
 }
 
 ///|
 pub fn SecretsCapHost::new(
+  driver~ : &@CapBundle.SecretStoreDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> SecretsCapHost {
-  { transport, mem: Map([]), }
+  let resolved : &@CapBundle.SecretStoreDriver? = match driver {
+    Some(d) => Some(d)
+    None => transport.map(@CapBundle.transport_as_secrets)
+  }
+  { driver: resolved, mem: Map([]), }
 }
 
 ///|
@@ -318,7 +328,7 @@ pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost] {
         args,
       ) {
         let k = @HostValue.arg_str(args, 0)
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.secret_get(k) {
               Ok(Some(v)) => Ok(Str(v))
@@ -339,7 +349,7 @@ pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost] {
         fn(h, args) {
           let k = @HostValue.arg_str(args, 0)
           let v = @HostValue.arg_str(args, 1)
-          match h.transport {
+          match h.driver {
             Some(t) =>
               match t.secret_set(k, v) {
                 Ok(_) => Ok(Bool(true))
@@ -357,7 +367,7 @@ pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost] {
         args,
       ) {
         let k = @HostValue.arg_str(args, 0)
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.secret_delete(k) {
               Ok(b) => Ok(Bool(b))
@@ -376,11 +386,12 @@ pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost] {
 
 ///|
 pub fn secrets_cap_mount(
+  driver~ : &@CapBundle.SecretStoreDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> @CapMount.CapMount[SecretsCapHost] {
   @CapMount.CapMount::new(
     secrets_cap_table(),
-    make_host=fn() { SecretsCapHost::new(transport~) },
+    make_host=fn() { SecretsCapHost::new(driver~, transport~) },
     on_reload=Keep,
   )
 }
@@ -388,19 +399,24 @@ pub fn secrets_cap_mount(
 ///|
 /// Per-session `net` HTTP transport host.
 pub struct NetCapHost {
-  priv transport : &@CapBundle.CoreCapTransport?
+  priv driver : &@CapBundle.NetIoDriver?
 }
 
 ///|
 pub fn NetCapHost::new(
+  driver~ : &@CapBundle.NetIoDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> NetCapHost {
-  { transport, }
+  let resolved : &@CapBundle.NetIoDriver? = match driver {
+    Some(d) => Some(d)
+    None => transport.map(@CapBundle.transport_as_net_io)
+  }
+  { driver: resolved, }
 }
 
 ///|
 pub fn NetCapHost::has_pending(self : NetCapHost) -> Bool {
-  match self.transport {
+  match self.driver {
     Some(t) => t.has_pending_io()
     None => false
   }
@@ -446,7 +462,7 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
             Some(Str(s)) => @utf8.encode(s)
             _ => b""
           }
-          let id = match h.transport {
+          let id = match h.driver {
             Some(t) => t.net_start(meta, body)
             None => -1
           }
@@ -465,7 +481,7 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
         ret=Opt(Bytes),
         fn(h, args) {
           let id = @CapTable.arg_int(args, 0)
-          match h.transport {
+          match h.driver {
             Some(t) =>
               match t.net_take_buffer(id) {
                 Some(b) => Ok(ExternalBytes(b))
@@ -480,13 +496,13 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
         args,
       ) {
         let id = @CapTable.arg_int(args, 0)
-        if h.transport is Some(t) {
+        if h.driver is Some(t) {
           t.net_cancel(id)
         }
         Ok(Void)
       }),
       @CapTable.OpSpec::new("poll", ret=Opt(Str), fn(h, _args) {
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.net_poll() {
               Some(s) if s != "" && s != "[]" => Ok(Str(s))
@@ -496,7 +512,7 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
         }
       }),
       @CapTable.OpSpec::new("pollPacket", ret=Opt(Bytes), fn(h, _args) {
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.net_poll() {
               Some(s) if s != "" && s != "[]" =>
@@ -513,14 +529,14 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
         }
       }),
       @CapTable.OpSpec::new("lastError", ret=Str, fn(h, _args) {
-        let msg = match h.transport {
+        let msg = match h.driver {
           Some(t) => t.net_last_error()
           None => "unavailable: net transport is not mounted"
         }
         Ok(Str(msg))
       }),
       @CapTable.OpSpec::new("completionWake", ret=Bool, fn(h, _args) {
-        Ok(Bool(h.transport is Some(_)))
+        Ok(Bool(h.driver is Some(_)))
       }),
     ],
   )
@@ -528,11 +544,12 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
 
 ///|
 pub fn net_cap_mount(
+  driver~ : &@CapBundle.NetIoDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> @CapMount.CapMount[NetCapHost] {
   @CapMount.CapMount::new(
     net_cap_table(),
-    make_host=fn() { NetCapHost::new(transport~) },
+    make_host=fn() { NetCapHost::new(driver~, transport~) },
     has_pending=fn(h) { h.has_pending() },
     on_reload=Keep,
   )
@@ -541,14 +558,19 @@ pub fn net_cap_mount(
 ///|
 /// Per-session `io` socket/WebSocket transport host.
 pub struct IoCapHost {
-  priv transport : &@CapBundle.CoreCapTransport?
+  priv driver : &@CapBundle.NetIoDriver?
 }
 
 ///|
 pub fn IoCapHost::new(
+  driver~ : &@CapBundle.NetIoDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> IoCapHost {
-  { transport, }
+  let resolved : &@CapBundle.NetIoDriver? = match driver {
+    Some(d) => Some(d)
+    None => transport.map(@CapBundle.transport_as_net_io)
+  }
+  { driver: resolved, }
 }
 
 ///|
@@ -566,7 +588,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
           let kind = @HostValue.arg_str(args, 0)
           let url = @HostValue.arg_str(args, 1)
           let meta = @CapTable.arg_opt_str(args, 2).unwrap_or("")
-          let id = match h.transport {
+          let id = match h.driver {
             Some(t) => t.io_open(kind, url, meta)
             None => -1
           }
@@ -579,7 +601,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
         ret=Void,
         fn(h, args) {
           let handle = @CapTable.arg_int(args, 0)
-          if h.transport is Some(t) {
+          if h.driver is Some(t) {
             match args.get(1) {
               Some(Bytes(b)) => t.io_send_bytes(handle, b)
               _ => t.io_send_text(handle, @HostValue.arg_str(args, 1))
@@ -593,7 +615,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
         args=[("handle", Int), ("code", Opt(Int)), ("reason", Opt(Str))],
         ret=Void,
         fn(h, args) {
-          if h.transport is Some(t) {
+          if h.driver is Some(t) {
             t.io_close(
               @CapTable.arg_int(args, 0),
               @CapTable.arg_int(args, 1),
@@ -604,7 +626,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
         },
       ),
       @CapTable.OpSpec::new("poll", ret=Opt(Str), fn(h, _args) {
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.io_poll() {
               Some(s) if s != "" && s != "[]" => Ok(Str(s))
@@ -614,7 +636,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
         }
       }),
       @CapTable.OpSpec::new("pollPacket", ret=Opt(Bytes), fn(h, _args) {
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.io_poll() {
               Some(s) if s != "" && s != "[]" =>
@@ -634,7 +656,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
         h,
         args,
       ) {
-        if h.transport is Some(t) {
+        if h.driver is Some(t) {
           t.io_consume(@CapTable.arg_int(args, 0))
         }
         Ok(Void)
@@ -644,7 +666,7 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
         args,
       ) {
         let id = @CapTable.arg_int(args, 0)
-        match h.transport {
+        match h.driver {
           Some(t) =>
             match t.io_bytes(id) {
               Some(b) => Ok(ExternalBytes(b))
@@ -659,11 +681,12 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
 
 ///|
 pub fn io_cap_mount(
+  driver~ : &@CapBundle.NetIoDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> @CapMount.CapMount[IoCapHost] {
   @CapMount.CapMount::new(
     io_cap_table(),
-    make_host=fn() { IoCapHost::new(transport~) },
+    make_host=fn() { IoCapHost::new(driver~, transport~) },
     on_reload=Keep,
   )
 }
@@ -671,19 +694,24 @@ pub fn io_cap_mount(
 ///|
 /// Per-session `files` host backing native open/save file panels and streamed slices.
 pub struct FilesCapHost {
-  priv transport : &@CapBundle.CoreCapTransport?
+  priv driver : &@CapBundle.FilePanelDriver?
 }
 
 ///|
 pub fn FilesCapHost::new(
+  driver~ : &@CapBundle.FilePanelDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> FilesCapHost {
-  { transport, }
+  let resolved : &@CapBundle.FilePanelDriver? = match driver {
+    Some(d) => Some(d)
+    None => transport.map(@CapBundle.transport_as_file_panel)
+  }
+  { driver: resolved, }
 }
 
 ///|
 pub fn FilesCapHost::poll_done(self : FilesCapHost) -> String? {
-  match self.transport {
+  match self.driver {
     Some(t) => t.file_panel_poll_done()
     None => None
   }
@@ -701,7 +729,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         args=[("modeJson", Opt(Str))],
         ret=Str,
         fn(h, args) {
-          let res = match h.transport {
+          let res = match h.driver {
             Some(t) =>
               t.file_panel_open(@CapTable.arg_opt_str(args, 0).unwrap_or(""))
             None => "{\"opened\":false}"
@@ -714,7 +742,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         args=[("modeJson", Opt(Str))],
         ret=Str,
         fn(h, args) {
-          let res = match h.transport {
+          let res = match h.driver {
             Some(t) =>
               t.file_panel_save(@CapTable.arg_opt_str(args, 0).unwrap_or(""))
             None => "{\"opened\":false}"
@@ -723,7 +751,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         },
       ),
       @CapTable.OpSpec::new("info", ret=Str, fn(h, _args) {
-        let res = match h.transport {
+        let res = match h.driver {
           Some(t) => t.file_panel_info()
           None => "empty"
         }
@@ -734,7 +762,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         args=[("index", Int), ("offset", Int), ("length", Int)],
         ret=Bytes,
         fn(h, args) {
-          let bytes = match h.transport {
+          let bytes = match h.driver {
             Some(t) =>
               t.file_panel_read_bytes(
                 @CapTable.arg_int(args, 0),
@@ -756,7 +784,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
             Some(Str(s)) => @utf8.encode(s)
             _ => b""
           }
-          let n = match h.transport {
+          let n = match h.driver {
             Some(t) =>
               t.file_panel_write(
                 @CapTable.arg_int(args, 0),
@@ -783,11 +811,12 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
 
 ///|
 pub fn files_cap_mount(
+  driver~ : &@CapBundle.FilePanelDriver? = None,
   transport~ : &@CapBundle.CoreCapTransport? = None,
 ) -> @CapMount.CapMount[FilesCapHost] {
   @CapMount.CapMount::new(
     files_cap_table(),
-    make_host=fn() { FilesCapHost::new(transport~) },
+    make_host=fn() { FilesCapHost::new(driver~, transport~) },
     take_events=fn(h) {
       match h.poll_done() {
         Some(status) if status != "" =>

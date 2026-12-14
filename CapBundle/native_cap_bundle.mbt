@@ -149,6 +149,10 @@ pub(all) struct NativeCapBundle {
   audio_graph : @caps_audio.AudioSessionRegistry
   audio_context_factory : ((Double, Int32) -> @caps_audio.AudioContext raise @caps_audio.AudioError)?
   transport : &CoreCapTransport?
+  kv_storage : &KvStorageDriver?
+  secret_store : &SecretStoreDriver?
+  net_io : &NetIoDriver?
+  file_panel : &FilePanelDriver?
 }
 
 ///|
@@ -260,6 +264,10 @@ pub fn NativeCapBundle::new(
   audio_input~ : &@caps_audio.AudioInputDriver? = None,
   audio_context_factory~ : ((Double, Int32) -> @caps_audio.AudioContext raise @caps_audio.AudioError)? = None,
   transport~ : &CoreCapTransport? = None,
+  kv_storage~ : &KvStorageDriver? = None,
+  secret_store~ : &SecretStoreDriver? = None,
+  net_io~ : &NetIoDriver? = None,
+  file_panel~ : &FilePanelDriver? = None,
 ) -> NativeCapBundle {
   let eff_codec : &@caps_audio.AudioCodecDriver = match audio_codec {
     Some(c) => c
@@ -332,6 +340,10 @@ pub fn NativeCapBundle::new(
     audio_graph,
     audio_context_factory,
     transport,
+    kv_storage,
+    secret_store,
+    net_io,
+    file_panel,
   }
 }
 
@@ -431,6 +443,58 @@ pub fn NativeCapBundle::memory(
     audio_graph: @caps_audio.AudioSessionRegistry::new(),
     audio_context_factory: None,
     transport: None,
+    kv_storage: None,
+    secret_store: None,
+    net_io: None,
+    file_panel: None,
+  }
+}
+
+///|
+/// Resolve the effective `KvStorageDriver`, preferring explicit `kv_storage`
+/// before falling back to `transport_as_kv(transport)`.
+pub fn NativeCapBundle::kv_driver(
+  self : NativeCapBundle,
+) -> &KvStorageDriver? {
+  match self.kv_storage {
+    Some(d) => Some(d)
+    None => self.transport.map(transport_as_kv)
+  }
+}
+
+///|
+/// Resolve the effective `SecretStoreDriver`, preferring explicit `secret_store`
+/// before falling back to `transport_as_secrets(transport)`.
+pub fn NativeCapBundle::secret_driver(
+  self : NativeCapBundle,
+) -> &SecretStoreDriver? {
+  match self.secret_store {
+    Some(d) => Some(d)
+    None => self.transport.map(transport_as_secrets)
+  }
+}
+
+///|
+/// Resolve the effective `NetIoDriver`, preferring explicit `net_io`
+/// before falling back to `transport_as_net_io(transport)`.
+pub fn NativeCapBundle::net_io_driver(
+  self : NativeCapBundle,
+) -> &NetIoDriver? {
+  match self.net_io {
+    Some(d) => Some(d)
+    None => self.transport.map(transport_as_net_io)
+  }
+}
+
+///|
+/// Resolve the effective `FilePanelDriver`, preferring explicit `file_panel`
+/// before falling back to `transport_as_file_panel(transport)`.
+pub fn NativeCapBundle::file_panel_driver(
+  self : NativeCapBundle,
+) -> &FilePanelDriver? {
+  match self.file_panel {
+    Some(d) => Some(d)
+    None => self.transport.map(transport_as_file_panel)
   }
 }
 

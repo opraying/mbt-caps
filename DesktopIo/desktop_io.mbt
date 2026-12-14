@@ -138,6 +138,86 @@ pub fn validate_dialog_spec(spec : DialogSpec) -> Unit raise DesktopIoError {
 /// `GtkFileDialog` / memory mock / noop).
 pub(open) trait DialogDriver {
   fn show_dialog(Self, DialogSpec) -> DialogResult raise DesktopIoError
+  fn show_dialog_async(
+    Self,
+    DialogSpec,
+    (Result[DialogResult, DesktopIoError]) -> Unit,
+  ) -> Unit = _
+}
+
+///|
+impl DialogDriver with fn show_dialog_async(self, spec, on_complete) {
+  let res : Result[DialogResult, DesktopIoError] = Ok(self.show_dialog(spec)) catch {
+    e => Err(e)
+  }
+  on_complete(res)
+}
+
+///|
+/// Streaming handle to a user-selected native file (`showOpenPanel` / `showSavePanel`
+/// / drag-drop), decoupling byte I/O from raw filesystem paths (sandbox-safe).
+pub(all) struct PickedFile {
+  name : String
+  path : String?
+  size : Int64
+  mime : String?
+  read_bytes : (Int64, Int32) -> Result[Bytes, DesktopIoError]
+  write_bytes : (Int64, Bytes) -> Result[Int32, DesktopIoError]
+}
+
+///|
+/// Construct an in-memory `PickedFile` backed by an expandable byte buffer.
+pub fn PickedFile::from_bytes(
+  name~ : String,
+  path? : String,
+  mime? : String,
+  data : Bytes,
+) -> PickedFile {
+  let buf : Array[Byte] = Array::make(data.length(), b'\x00')
+  for i = 0; i < data.length(); i = i + 1 {
+    buf[i] = data[i]
+  }
+  {
+    name,
+    path,
+    size: data.length().to_int64(),
+    mime,
+    read_bytes: fn(offset, max) {
+      if offset < 0L || max < 0 {
+        return Err(
+          DesktopIoError::InvalidSpec(
+            "PickedFile::read_bytes: offset and max must be non-negative",
+          ),
+        )
+      }
+      let len = buf.length().to_int64()
+      if offset >= len || max == 0 {
+        return Ok(b"")
+      }
+      let start = offset.to_int()
+      let avail = buf.length() - start
+      let take = if max < avail { max } else { avail }
+      Ok(Bytes::from_array(buf[start:start + take]))
+    },
+    write_bytes: fn(offset, chunk) {
+      if offset < 0L || offset > 16L * 1024L * 1024L {
+        return Err(
+          DesktopIoError::InvalidSpec(
+            "PickedFile::write_bytes: invalid write offset",
+          ),
+        )
+      }
+      let start = offset.to_int()
+      let needed = start + chunk.length()
+      while buf.length() < needed {
+        buf.push(b'\x00')
+      }
+      for i = 0; i < chunk.length(); i = i + 1 {
+        buf[start + i] = chunk[i]
+      }
+      Ok(chunk.length())
+    },
+  }
 }
 
 ///|
@@ -237,6 +317,24 @@ pub fn DialogHost::show(
   validate_dialog_spec(spec)
   self.calls += 1
   self.driver.show_dialog(spec)
+}
+
+///|
+/// Present `spec` asynchronously without blocking the UI thread. Invalid specs
+/// fail validation immediately through `on_complete(Err(...))`.
+pub fn DialogHost::show_async(
+  self : DialogHost,
+  spec : DialogSpec,
+  on_complete : (Result[DialogResult, DesktopIoError]) -> Unit,
+) -> Unit {
+  validate_dialog_spec(spec) catch {
+    e => {
+      on_complete(Err(e))
+      return
+    }
+  }
+  self.calls += 1
+  self.driver.show_dialog_async(spec, on_complete)
 }
 
 ///|

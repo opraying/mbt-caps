@@ -58,7 +58,7 @@ pub fn ecosystem_route(EcosystemCapRegistry, ((String, String, String) -> String
 
 pub let ecosystem_slot : @CapMount.CapSlot[EcosystemCapHost]
 
-pub fn files_cap_mount(transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[FilesCapHost]
+pub fn files_cap_mount(driver? : &@CapBundle.FilePanelDriver?, transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[FilesCapHost]
 
 pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost]
 
@@ -70,7 +70,7 @@ pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost]
 
 pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession]
 
-pub fn io_cap_mount(transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[IoCapHost]
+pub fn io_cap_mount(driver? : &@CapBundle.NetIoDriver?, transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[IoCapHost]
 
 pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost]
 
@@ -82,7 +82,7 @@ pub fn locale_cap_table() -> @CapTable.CapTable[SysCapHost]
 
 pub let locale_slot : @CapMount.CapSlot[SysCapHost]
 
-pub fn net_cap_mount(transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[NetCapHost]
+pub fn net_cap_mount(driver? : &@CapBundle.NetIoDriver?, transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[NetCapHost]
 
 pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost]
 
@@ -96,7 +96,7 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost]
 
 pub let origin_slot : @CapMount.CapSlot[OriginCapHost]
 
-pub fn secrets_cap_mount(transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[SecretsCapHost]
+pub fn secrets_cap_mount(driver? : &@CapBundle.SecretStoreDriver?, transport? : &@CapBundle.CoreCapTransport?) -> @CapMount.CapMount[SecretsCapHost]
 
 pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost]
 
@@ -119,11 +119,12 @@ pub struct CapSession {
   // private fields
 }
 pub fn CapSession::add_wake_listener(Self, () -> Unit) -> () -> Unit
-pub fn CapSession::bundle(Self) -> @CapBundle.NativeCapBundle
 pub fn CapSession::close(Self) -> Unit
 pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::dispatch_ordinal(Self, String, Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::dispatch_ordinal_with_output(Self, String, Int32, Array[@HostValue.HostArg], @CapTable.OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::empty(scope? : SessionScope) -> Self
+pub fn[S : CapSessionSource] CapSession::from_source(S, scope? : SessionScope, mount_defaults? : Bool) -> Self
 pub fn CapSession::has_bare_event_channel(Self, String) -> String?
 pub fn CapSession::has_ns_subscribers(Self, String, String) -> Bool
 pub fn CapSession::has_pending(Self) -> Bool
@@ -178,16 +179,20 @@ pub fn EcosystemCapRegistry::register(Self, String, (String, String) -> String) 
 pub fn EcosystemCapRegistry::service_names(Self) -> Array[String]
 pub fn EcosystemCapRegistry::unregister(Self, String) -> Bool
 
+pub struct EmptyCapSource(Unit)
+pub fn EmptyCapSource::new() -> Self
+pub impl CapSessionSource for EmptyCapSource
+
 pub struct FilesCapHost {
   // private fields
 }
-pub fn FilesCapHost::new(transport? : &@CapBundle.CoreCapTransport?) -> Self
+pub fn FilesCapHost::new(driver? : &@CapBundle.FilePanelDriver?, transport? : &@CapBundle.CoreCapTransport?) -> Self
 pub fn FilesCapHost::poll_done(Self) -> String?
 
 pub struct IoCapHost {
   // private fields
 }
-pub fn IoCapHost::new(transport? : &@CapBundle.CoreCapTransport?) -> Self
+pub fn IoCapHost::new(driver? : &@CapBundle.NetIoDriver?, transport? : &@CapBundle.CoreCapTransport?) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct NamespacedCapEvent {
@@ -200,12 +205,12 @@ pub struct NetCapHost {
   // private fields
 }
 pub fn NetCapHost::has_pending(Self) -> Bool
-pub fn NetCapHost::new(transport? : &@CapBundle.CoreCapTransport?) -> Self
+pub fn NetCapHost::new(driver? : &@CapBundle.NetIoDriver?, transport? : &@CapBundle.CoreCapTransport?) -> Self
 
 pub struct OriginCapHost {
   // private fields
 }
-pub fn OriginCapHost::new(transport? : &@CapBundle.CoreCapTransport?, core? : @CapBundle.CoreCapHooks, get_app_id? : () -> String, get_cpu_count? : () -> Int32) -> Self
+pub fn OriginCapHost::new(kv_driver? : &@CapBundle.KvStorageDriver?, transport? : &@CapBundle.CoreCapTransport?, core? : @CapBundle.CoreCapHooks, get_app_id? : () -> String, get_cpu_count? : () -> Int32) -> Self
 
 pub(all) struct PrimaryWindowHooks {
   window_id : String
@@ -225,7 +230,7 @@ pub fn PrimaryWindowHooks::noop(window_id? : String) -> Self
 pub struct SecretsCapHost {
   // private fields
 }
-pub fn SecretsCapHost::new(transport? : &@CapBundle.CoreCapTransport?) -> Self
+pub fn SecretsCapHost::new(driver? : &@CapBundle.SecretStoreDriver?, transport? : &@CapBundle.CoreCapTransport?) -> Self
 
 pub(all) struct SessionScope {
   session_id : String
@@ -251,3 +256,9 @@ pub fn SysCapHost::new(sys_info~ : () -> @CapBundle.AppSysInfo, env_var~ : (Stri
 // Type aliases
 
 // Traits
+pub(open) trait CapSessionSource {
+  fn mount_into(Self, CapSession) -> Unit
+  fn poll_tasks(Self) -> Unit
+  fn has_pending(Self) -> Bool
+}
+pub impl CapSessionSource for @CapBundle.NativeCapBundle

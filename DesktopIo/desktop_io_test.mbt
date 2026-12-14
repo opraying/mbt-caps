@@ -439,3 +439,60 @@ test "DesktopIo CapTables and mounts support dialog, notifications reload, dnd r
   let dnd_dts = @desktop_io.dnd_cap_table().to_dts()
   assert_true(dnd_dts.contains("export declare namespace dnd {"))
 }
+
+///|
+test "DialogHost::show_async validates and dispatches, PickedFile::from_bytes reads and writes bounded ranges" {
+  let driver = @desktop_io.MemoryDialogDriver::new()
+  driver.push_response(
+    @desktop_io.DialogResult::SavedPath(Some("/sandbox/picked.bin")),
+  )
+  let host = @desktop_io.DialogHost::new(driver)
+  let async_out : Ref[Result[@desktop_io.DialogResult, @desktop_io.DesktopIoError]?] = Ref(
+    None,
+  )
+  host.show_async(
+    @desktop_io.DialogSpec::MessageBox({
+      kind: Info,
+      title: "Bad",
+      message: "",
+      detail: None,
+      buttons: ["OK"],
+      default_id: 0,
+      cancel_id: 0,
+    }),
+    fn(r) { async_out.val = Some(r) },
+  )
+  assert_true(async_out.val is Some(Err(_)))
+  assert_eq(host.call_count(), 0)
+
+  host.show_async(
+    @desktop_io.DialogSpec::SaveFile({
+      title: "Export",
+      default_path: None,
+      default_name: Some("picked.bin"),
+      button_label: None,
+      filters: [],
+    }),
+    fn(r) { async_out.val = Some(r) },
+  )
+  assert_eq(
+    async_out.val,
+    Some(Ok(@desktop_io.DialogResult::SavedPath(Some("/sandbox/picked.bin")))),
+  )
+  assert_eq(host.call_count(), 1)
+
+  let pf = @desktop_io.PickedFile::from_bytes(
+    name="picked.bin",
+    path="/sandbox/picked.bin",
+    mime="application/octet-stream",
+    b"abcdef",
+  )
+  assert_eq(pf.name, "picked.bin")
+  assert_eq(pf.size, 6L)
+  assert_eq((pf.read_bytes)(2L, 3), Ok(b"cde"))
+  assert_eq((pf.read_bytes)(5L, 10), Ok(b"f"))
+  assert_eq((pf.read_bytes)(99L, 4), Ok(b""))
+  assert_true((pf.read_bytes)(-1L, 4) is Err(_))
+  assert_eq((pf.write_bytes)(4L, b"XYZ"), Ok(3))
+  assert_eq((pf.read_bytes)(0L, 16), Ok(b"abcdXYZ"))
+}

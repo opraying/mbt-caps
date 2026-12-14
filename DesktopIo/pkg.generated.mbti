@@ -105,6 +105,7 @@ pub fn DialogHost::new_dyn(&DialogDriver) -> Self
 pub fn DialogHost::open_file(Self, OpenFileDialogSpec) -> Array[String]? raise DesktopIoError
 pub fn DialogHost::save_file(Self, SaveFileDialogSpec) -> String? raise DesktopIoError
 pub fn DialogHost::show(Self, DialogSpec) -> DialogResult raise DesktopIoError
+pub fn DialogHost::show_async(Self, DialogSpec, (Result[DialogResult, DesktopIoError]) -> Unit) -> Unit
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DialogResult {
@@ -456,6 +457,16 @@ pub(all) struct OpenFileDialogSpec {
   can_choose_files : Bool
 }
 
+pub(all) struct PickedFile {
+  name : String
+  path : String?
+  size : Int64
+  mime : String?
+  read_bytes : (Int64, Int32) -> Result[Bytes, DesktopIoError]
+  write_bytes : (Int64, Bytes) -> Result[Int32, DesktopIoError]
+}
+pub fn PickedFile::from_bytes(name~ : String, path? : String, mime? : String, Bytes) -> Self
+
 pub struct RecentDocsHost(&RecentDocsDriver)
 pub fn RecentDocsHost::add_recent(Self, RecentDocumentEntry) -> Bool
 pub fn RecentDocsHost::clear_recent(Self) -> Bool
@@ -514,6 +525,7 @@ pub fn ShellOpsHost::reveal_path(Self, String) -> Result[Unit, String]
 // Traits
 pub(open) trait DialogDriver {
   fn show_dialog(Self, DialogSpec) -> DialogResult raise DesktopIoError
+  fn show_dialog_async(Self, DialogSpec, (Result[DialogResult, DesktopIoError]) -> Unit) -> Unit = _
 }
 
 pub(open) trait EyedropperProvider {

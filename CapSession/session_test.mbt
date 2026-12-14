@@ -1035,3 +1035,84 @@ test "CapSession::dispatch_ordinal_with_output and EcosystemCapHost::services_js
   eco_no_fb.registry.register("real", fn(_, _) { "{\"ok\":true}" })
   assert_eq(eco_no_fb.services_json(), "[\"real\"]")
 }
+
+///|
+priv struct CustomCapSource {
+  mounted : Ref[Bool]
+  polled : Ref[Int32]
+  pending : Ref[Bool]
+  slot : @CapMount.CapSlot[Ref[Int32]]
+}
+
+///|
+impl @CapSession.CapSessionSource for CustomCapSource with fn mount_into(
+  self,
+  sess,
+) {
+  self.mounted.val = true
+  sess.mount(
+    self.slot,
+    @CapMount.CapMount::new(
+      @CapTable.CapTable::new("src.cap", [
+        @CapTable.OpSpec::new("bump", ret=Int, fn(h, _args) {
+          h.val += 1
+          Ok(Int(h.val))
+        }),
+      ]),
+      make_host=fn() { Ref(10) },
+    ),
+  )
+}
+
+///|
+impl @CapSession.CapSessionSource for CustomCapSource with fn poll_tasks(self) {
+  self.polled.val += 1
+}
+
+///|
+impl @CapSession.CapSessionSource for CustomCapSource with fn has_pending(
+  self,
+) {
+  self.pending.val
+}
+
+///|
+test "CapSession::empty, CapSessionSource, and fine-grained KvStorageDriver/SecretStoreDriver decouple CapSession from NativeCapBundle" {
+  let empty = @CapSession.CapSession::empty()
+  assert_eq(empty.mounts().length(), 0)
+  empty.close()
+
+  let src : CustomCapSource = {
+    mounted: Ref(false),
+    polled: Ref(0),
+    pending: Ref(true),
+    slot: @CapMount.CapSlot::new("src.cap"),
+  }
+  let from_src = @CapSession.CapSession::from_source(src)
+  assert_true(src.mounted.val)
+  assert_eq(from_src.mounts().length(), 1)
+  assert_eq(from_src.dispatch("src.cap", "bump", []), Ok(Int(11)))
+  assert_true(from_src.has_pending())
+  from_src.poll_tasks()
+  assert_eq(src.polled.val, 1)
+  src.pending.val = false
+  assert_false(from_src.has_pending())
+  from_src.close()
+
+  let kv = @CapBundle.MemoryKvStorageDriver::new()
+  let sec = @CapBundle.MemorySecretStoreDriver::new()
+  let b = {
+    ..@CapBundle.NativeCapBundle::memory(),
+    kv_storage: Some(kv),
+    secret_store: Some(sec),
+  }
+  let fine = @CapSession.CapSession::new(b)
+  assert_eq(fine.dispatch("origin", "set", [Str("k1"), Str("v1")]), Ok(Void))
+  assert_eq(fine.dispatch("origin", "get", [Str("k1")]), Ok(Str("v1")))
+  assert_eq(
+    fine.dispatch("secrets", "set", [Str("api"), Str("tok")]),
+    Ok(Bool(true)),
+  )
+  assert_eq(fine.dispatch("secrets", "get", [Str("api")]), Ok(Str("tok")))
+  fine.close()
+}

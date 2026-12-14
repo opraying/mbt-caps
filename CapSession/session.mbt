@@ -266,7 +266,9 @@ pub struct CapSession {
   priv wake_fn : Ref[() -> Unit]
   priv wake_listeners : Array[(Int32, () -> Unit)]
   priv mut next_wake_id : Int32
-  priv bundle : @CapBundle.NativeCapBundle
+  priv mount_defaults_fn : (CapSession) -> Unit
+  priv poll_tasks_fn : () -> Unit
+  priv has_pending_fn : () -> Bool
   priv mounts_by_ns : Map[String, @CapMount.AnyMountedCap]
   priv mounts_by_slot : Map[Int32, @CapMount.AnyMountedCap]
   priv mount_order : Array[String]
@@ -279,12 +281,10 @@ pub struct CapSession {
 }
 
 ///|
-/// Construct an isolated capability session backed by `bundle`.
-/// When `mount_defaults=true` (default), mounts the standard `tray`, `hotkeys`,
-/// and `appLinks` capabilities via `mount_default_caps()`; pass
-/// `mount_defaults=false` for a clean empty session without built-in desktop caps.
-pub fn CapSession::new(
-  bundle : @CapBundle.NativeCapBundle,
+/// Construct an isolated capability session from any `CapSessionSource`.
+/// When `mount_defaults=true` (default), populates default capabilities via `source.mount_into(self)`.
+pub fn[S : CapSessionSource] CapSession::from_source(
+  source : S,
   scope? : SessionScope,
   mount_defaults~ : Bool = true,
 ) -> CapSession {
@@ -301,7 +301,9 @@ pub fn CapSession::new(
     wake_fn: Ref(session_scope.wake),
     wake_listeners: [],
     next_wake_id: 1,
-    bundle,
+    mount_defaults_fn: fn(sess) { source.mount_into(sess) },
+    poll_tasks_fn: fn() { source.poll_tasks() },
+    has_pending_fn: fn() { source.has_pending() },
     mounts_by_ns: Map([]),
     mounts_by_slot: Map([]),
     mount_order: [],
@@ -319,144 +321,28 @@ pub fn CapSession::new(
 }
 
 ///|
-/// Mount the standard capabilities (`tray`, `hotkeys`, `appLinks`, `clipboard`,
-/// `intl`, `dialog`, `notifications`, `dnd`, `crypto`, `window`, `db`, `fs`,
-/// `sys`, `locale`, `device`, `audio`) using the same generic `mount` path
-/// available to any capability.
+/// Construct an empty capability session without allocating a `NativeCapBundle`.
+pub fn CapSession::empty(scope? : SessionScope) -> CapSession {
+  CapSession::from_source(EmptyCapSource::new(), scope?, mount_defaults=false)
+}
+
+///|
+/// Construct an isolated capability session backed by `bundle`.
+/// When `mount_defaults=true` (default), mounts all built-in capabilities via
+/// `mount_default_caps()`; pass `mount_defaults=false` for an empty session
+/// ready to mount on demand.
+pub fn CapSession::new(
+  bundle : @CapBundle.NativeCapBundle,
+  scope? : SessionScope,
+  mount_defaults~ : Bool = true,
+) -> CapSession {
+  CapSession::from_source(bundle, scope?, mount_defaults~)
+}
+
+///|
+/// Invoke the backing `CapSessionSource::mount_into` hook to mount default capabilities.
 pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
-  let prefix = self.scope.prefix()
-  let get_app_id = fn() { self.runtime_app_id.unwrap_or(self.scope.app_id) }
-  self.mount(
-    tray_slot,
-    @Tray.tray_cap_mount(driver=Some(self.bundle.tray), prefix~),
-  )
-  self.mount(
-    hotkeys_slot,
-    @Hotkeys.hotkeys_cap_mount(driver=Some(self.bundle.hotkeys), prefix~),
-  )
-  self.mount(
-    app_links_slot,
-    @AppLinks.app_links_cap_mount(self.bundle.app_links),
-  )
-  self.mount(
-    clipboard_slot,
-    @Clipboard.clipboard_cap_mount(driver=Some(self.bundle.clipboard)),
-  )
-  self.mount(intl_slot, @Intl.intl_cap_mount())
-  self.mount(
-    dialog_slot,
-    @DesktopIo.dialog_cap_mount(driver=Some(self.bundle.dialog)),
-  )
-  self.mount(
-    notifications_slot,
-    @DesktopIo.notifications_cap_mount(
-      driver=Some(self.bundle.notification),
-      prefix~,
-    ),
-  )
-  self.mount(dnd_slot, @DesktopIo.dnd_cap_mount(self.bundle.dnd_host))
-  self.mount(
-    crypto_slot,
-    @Crypto.crypto_cap_mount(driver=Some(self.bundle.crypto)),
-  )
-  self.mount(
-    window_slot,
-    @Window.window_cap_mount(
-      driver=Some(self.bundle.window_manager),
-      get_hooks=fn() {
-        self.primary_window.map(fn(pw) -> @Window.WindowPrimaryHooks {
-          {
-            title: pw.title,
-            chrome: pw.chrome,
-            set_title: pw.set_title,
-            resize: pw.resize,
-            minimize: pw.minimize,
-            toggle_maximize: pw.toggle_maximize,
-            start_drag: pw.start_drag,
-            close: pw.close,
-            configure_chrome: pw.configure_chrome,
-            dimensions: pw.dimensions,
-          }
-        })
-      },
-      fallback_dimensions=fn() {
-        match self.fallback_dimensions {
-          Some(f) => f()
-          None => (0.0, 0.0, 1.0)
-        }
-      },
-    ),
-  )
-  self.mount(
-    db_slot,
-    @Db.db_cap_mount(
-      driver=Some(self.bundle.sqlite),
-      data_dir=self.scope.data_dir,
-      ensure_dir=self.scope.fs_disk.map(fn(ops) {
-        fn(d) { ignore((ops.ensure_dir)(d)) }
-      }),
-    ),
-  )
-  self.mount(
-    fs_slot,
-    @Fs.fs_cap_mount(
-      data_dir=self.scope.data_dir,
-      fs_root=self.scope.fs_root,
-      fs_disk=self.scope.fs_disk,
-    ),
-  )
-  self.mount(
-    sys_slot,
-    sys_cap_mount(
-      sys_info=self.bundle.core.sys_info,
-      env_var=self.bundle.core.env_var,
-      monotonic_nanos=self.scope.monotonic_nanos,
-      get_app_id~,
-    ),
-  )
-  self.mount(
-    locale_slot,
-    locale_cap_mount(sys_info=self.bundle.core.sys_info, get_app_id~),
-  )
-  self.mount(
-    device_slot,
-    device_cap_mount(sys_info=self.bundle.core.sys_info, get_app_id~),
-  )
-  self.mount(
-    audio_slot,
-    @Audio.audio_cap_mount(
-      audio_driver=Some(self.bundle.audio),
-      audio_codec=Some(self.bundle.audio_codec),
-      audio_input=Some(self.bundle.audio_input),
-      permission_driver=Some(self.bundle.permissions),
-    ),
-  )
-  let origin_host = OriginCapHost::new(
-    transport=self.bundle.transport,
-    core=self.bundle.core,
-    get_app_id~,
-    get_cpu_count=fn() {
-      match self.runtime_cpu_count {
-        Some(f) => f()
-        None => (self.bundle.core.sys_info)().cpu_count.max(1)
-      }
-    },
-  )
-  self.mount(origin_slot, origin_cap_mount(host=origin_host))
-  self.mount(defaults_slot, defaults_cap_mount(host=origin_host))
-  self.mount(secrets_slot, secrets_cap_mount(transport=self.bundle.transport))
-  self.mount(net_slot, net_cap_mount(transport=self.bundle.transport))
-  self.mount(io_slot, io_cap_mount(transport=self.bundle.transport))
-  self.mount(files_slot, files_cap_mount(transport=self.bundle.transport))
-  self.mount(
-    ecosystem_slot,
-    ecosystem_cap_mount(
-      fallback=Some(fn(srv, op, payload) {
-        self.bundle.dispatch_service_op(srv, op, payload)
-      }),
-      fallback_names=@CapBundle.NativeCapBundle::service_names(),
-    ),
-  )
+  (self.mount_defaults_fn)(self)
 }
 
 ///|
@@ -783,10 +669,10 @@ pub fn CapSession::dispatch_ordinal_with_output(
 }
 
 ///|
-/// Poll async driver completion queues on the underlying bundle.
+/// Poll async driver completion queues on the backing capability source.
 pub fn CapSession::poll_tasks(self : CapSession) -> Unit {
   if !self.closed {
-    (self.bundle.core.poll_tasks)()
+    (self.poll_tasks_fn)()
   }
 }
 
@@ -888,7 +774,7 @@ pub fn CapSession::has_pending(self : CapSession) -> Bool {
   if self.closed {
     return false
   }
-  if !self.reload_stash.is_empty() || (self.bundle.core.has_pending)() {
+  if !self.reload_stash.is_empty() || (self.has_pending_fn)() {
     return true
   }
   for ns in self.mount_order {
@@ -1159,11 +1045,6 @@ pub fn CapSession::has_bare_event_channel(
     }
   }
   None
-}
-
-///|
-pub fn CapSession::bundle(self : CapSession) -> @CapBundle.NativeCapBundle {
-  self.bundle
 }
 
 ///|
