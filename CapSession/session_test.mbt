@@ -1103,3 +1103,78 @@ test "CapSession::empty, CapSessionSource, and fine-grained KvStorageDriver/Secr
   assert_false(from_src.has_pending())
   from_src.close()
 }
+
+///|
+test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFile into files capability" {
+  let dlg = @DesktopIo.MemoryDialogDriver::new()
+  dlg.push_response(Paths(["/sandbox/sample.txt"]))
+  dlg.push_response(SavedPath(Some("/sandbox/out.txt")))
+  dlg.push_response(Cancelled)
+  let wakes = Ref(0)
+  let files : Map[String, @DesktopIo.PickedFile] = Map([])
+  files["/sandbox/sample.txt"] = @DesktopIo.PickedFile::from_bytes(
+    name="sample.txt",
+    path="/sandbox/sample.txt",
+    b"hello-panel",
+  )
+  files["/sandbox/out.txt"] = @DesktopIo.PickedFile::from_bytes(
+    name="out.txt",
+    path="/sandbox/out.txt",
+    b"",
+  )
+  let panel = @CapSession.DialogBackedFilePanel::new(
+    dlg,
+    open_picked=fn(path, _save) {
+      match files.get(path) {
+        Some(pf) => Ok(pf)
+        None => Err("missing file: \{path}")
+      }
+    },
+    wake=fn() { wakes.val += 1 },
+  )
+  let s = @CapSession.CapSession::empty()
+  s.mount(
+    @CapSession.files_slot,
+    @CapSession.files_cap_mount(driver=Some(panel)),
+  )
+  let events : Array[String] = []
+  let unsub = s.subscribe("filePanel", fn(pl) { events.push(pl.stringify()) })
+  assert_eq(
+    s.dispatch("files", "open", [Str("{\"multiple\":false}")]),
+    Ok(Str("{\"opened\":true}")),
+  )
+  assert_eq(wakes.val, 1)
+  ignore(s.pump_subscribers())
+  assert_eq(events, ["\"ready\""])
+  match s.dispatch("files", "info", []) {
+    Ok(Str(info)) =>
+      assert_true(
+        info.contains("\"name\":\"sample.txt\"") &&
+        info.contains("\"path\":\"/sandbox/sample.txt\"") &&
+        info.contains("\"size\":11"),
+      )
+    _ => fail("expected files.info json")
+  }
+  assert_eq(
+    s.dispatch("files", "readBytes", [Number(0.0), Number(6.0), Number(5.0)]),
+    Ok(ExternalBytes(b"panel")),
+  )
+  assert_eq(
+    s.dispatch("files", "save", [Str("{\"defaultName\":\"out.txt\"}")]),
+    Ok(Str("{\"opened\":true}")),
+  )
+  assert_eq(
+    s.dispatch("files", "write", [Number(0.0), Number(0.0), Str("saved!")]),
+    Ok(Int(6)),
+  )
+  assert_eq(
+    (files.get("/sandbox/out.txt").unwrap().read_bytes)(0L, 16),
+    Ok(b"saved!"),
+  )
+  assert_eq(s.dispatch("files", "open", [Undef]), Ok(Str("{\"opened\":true}")))
+  assert_eq(s.dispatch("files", "info", []), Ok(Str("cancelled")))
+  ignore(s.pump_subscribers())
+  assert_eq(events, ["\"ready\"", "\"ready\"", "\"cancelled\""])
+  unsub()
+  s.close()
+}

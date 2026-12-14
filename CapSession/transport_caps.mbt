@@ -800,11 +800,13 @@ pub fn files_cap_mount(
     files_cap_table(),
     make_host=fn() { FilesCapHost::new(driver~, transport~) },
     take_events=fn(h) {
-      match h.poll_done() {
-        Some(status) if status != "" =>
-          [{ channel: "filePanel", payload: Json::string(status), }]
-        _ => []
+      let out : Array[@CapMount.CapEvent] = []
+      while h.poll_done() is Some(status) {
+        if status != "" {
+          out.push({ channel: "filePanel", payload: Json::string(status), })
+        }
       }
+      out
     },
     on_reload=Keep,
     eager=true,

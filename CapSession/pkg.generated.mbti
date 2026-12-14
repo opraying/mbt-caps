@@ -182,6 +182,18 @@ pub fn[H] CapSession::try_mount(Self, @CapMount.CapSlot[H], @CapMount.CapMount[H
 pub fn CapSession::try_mount_erased(Self, @CapMount.AnyMountedCap, replace? : Bool) -> Result[Unit, String]
 pub fn CapSession::wake(Self) -> Unit
 
+pub struct DialogBackedFilePanel {
+  // private fields
+}
+pub fn DialogBackedFilePanel::file_panel_info(Self) -> String
+pub fn DialogBackedFilePanel::file_panel_open(Self, String) -> String
+pub fn DialogBackedFilePanel::file_panel_poll_done(Self) -> String?
+pub fn DialogBackedFilePanel::file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
+pub fn DialogBackedFilePanel::file_panel_save(Self, String) -> String
+pub fn DialogBackedFilePanel::file_panel_write(Self, Int32, Int32, Bytes) -> Int32
+pub fn DialogBackedFilePanel::new(&@DesktopIo.DialogDriver, disk? : @Fs.FsDiskOps, open_picked? : (String, Bool) -> Result[@DesktopIo.PickedFile, String], wake? : () -> Unit) -> Self
+pub impl FilePanelDriver for DialogBackedFilePanel
+
 pub struct EcosystemCapHost {
   registry : EcosystemCapRegistry
   // private fields

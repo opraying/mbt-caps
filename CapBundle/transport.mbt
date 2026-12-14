@@ -8,6 +8,7 @@ pub using @CapSession {
   trait CoreCapTransport,
   type MemoryKvStorageDriver,
   type MemorySecretStoreDriver,
+  type DialogBackedFilePanel,
   transport_as_kv,
   transport_as_secrets,
   transport_as_net_io,

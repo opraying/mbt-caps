@@ -333,6 +333,8 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle
 // Type aliases
 pub using @CapSession {type AppSysInfo}
 
+pub using @CapSession {type DialogBackedFilePanel}
+
 pub using @CapSession {type MemoryKvStorageDriver}
 
 pub using @CapSession {type MemorySecretStoreDriver}
