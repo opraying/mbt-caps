@@ -259,6 +259,7 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 /// channel backlogs/subscriptions, reload state, and deterministic teardown.
 pub struct CapSession {
   priv scope : SessionScope
+  priv mut runtime_hook_epoch : Int32
   priv mut runtime_app_id : String?
   priv mut runtime_cpu_count : (() -> Int32)?
   priv mut primary_window : PrimaryWindowHooks?
@@ -281,9 +282,9 @@ pub struct CapSession {
 }
 
 ///|
-/// Construct an isolated capability session from any `CapSessionSource`.
+/// Construct an isolated capability session backed by any `CapSessionSource`.
 /// When `mount_defaults=true` (default), populates default capabilities via `source.mount_into(self)`.
-pub fn[S : CapSessionSource] CapSession::from_source(
+pub fn[S : CapSessionSource] CapSession::new(
   source : S,
   scope? : SessionScope,
   mount_defaults~ : Bool = true,
@@ -294,6 +295,7 @@ pub fn[S : CapSessionSource] CapSession::from_source(
   }
   let self : CapSession = {
     scope: session_scope,
+    runtime_hook_epoch: 0,
     runtime_app_id: None,
     runtime_cpu_count: None,
     primary_window: session_scope.primary_window,
@@ -321,22 +323,19 @@ pub fn[S : CapSessionSource] CapSession::from_source(
 }
 
 ///|
-/// Construct an empty capability session without allocating a `NativeCapBundle`.
-pub fn CapSession::empty(scope? : SessionScope) -> CapSession {
-  CapSession::from_source(EmptyCapSource::new(), scope?, mount_defaults=false)
-}
-
-///|
-/// Construct an isolated capability session backed by `bundle`.
-/// When `mount_defaults=true` (default), mounts all built-in capabilities via
-/// `mount_default_caps()`; pass `mount_defaults=false` for an empty session
-/// ready to mount on demand.
-pub fn CapSession::new(
-  bundle : @CapBundle.NativeCapBundle,
+/// Alias for `CapSession::new(source, ...)`.
+pub fn[S : CapSessionSource] CapSession::from_source(
+  source : S,
   scope? : SessionScope,
   mount_defaults~ : Bool = true,
 ) -> CapSession {
-  CapSession::from_source(bundle, scope?, mount_defaults~)
+  CapSession::new(source, scope?, mount_defaults~)
+}
+
+///|
+/// Construct an empty capability session without mounting built-in defaults.
+pub fn CapSession::empty(scope? : SessionScope) -> CapSession {
+  CapSession::new(EmptyCapSource::new(), scope?, mount_defaults=false)
 }
 
 ///|
@@ -398,7 +397,7 @@ pub fn CapSession::memory(
   mount_defaults~ : Bool = true,
 ) -> CapSession {
   CapSession::new(
-    @CapBundle.NativeCapBundle::memory(platform~),
+    MemoryCapSource::new(platform~),
     scope=SessionScope::new(app_id~),
     mount_defaults~,
   )
@@ -1071,12 +1070,76 @@ pub fn CapSession::set_primary_window(
 }
 
 ///|
+/// Effective `app_id` (latest attached runtime override or initial `scope.app_id`).
+pub fn CapSession::effective_app_id(self : CapSession) -> String {
+  self.runtime_app_id.unwrap_or(self.scope.app_id)
+}
+
+///|
+/// Effective CPU count (latest attached runtime reader or `fallback.max(1)`).
+pub fn CapSession::effective_cpu_count(
+  self : CapSession,
+  fallback : Int32,
+) -> Int32 {
+  match self.runtime_cpu_count {
+    Some(f) => f()
+    None => fallback.max(1)
+  }
+}
+
+///|
+/// Effective fallback viewport dimensions `(width, height, scale)`.
+pub fn CapSession::effective_fallback_dimensions(
+  self : CapSession,
+) -> (Double, Double, Double) {
+  match self.fallback_dimensions {
+    Some(f) => f()
+    None => (0.0, 0.0, 1.0)
+  }
+}
+
+///|
+/// Atomically attach runtime identity/CPU/viewport hooks for a mounted guest
+/// and return an ownership `epoch` for `detach_runtime_hooks`.
+pub fn CapSession::attach_runtime_hooks(
+  self : CapSession,
+  app_id~ : String?,
+  cpu_count~ : (() -> Int32)?,
+  fallback_dimensions~ : (() -> (Double, Double, Double))?,
+) -> Int32 {
+  self.runtime_hook_epoch += 1
+  self.runtime_app_id = app_id
+  self.runtime_cpu_count = cpu_count
+  self.fallback_dimensions = fallback_dimensions
+  self.runtime_hook_epoch
+}
+
+///|
+/// Clear runtime identity/CPU/viewport hooks ONLY if `epoch` matches the latest
+/// active registration, preventing an older closing guest from clobbering a
+/// newer live guest's hooks on a shared session.
+pub fn CapSession::detach_runtime_hooks(
+  self : CapSession,
+  epoch : Int32,
+) -> Bool {
+  if self.runtime_hook_epoch != epoch {
+    return false
+  }
+  self.runtime_hook_epoch += 1
+  self.runtime_app_id = None
+  self.runtime_cpu_count = None
+  self.fallback_dimensions = None
+  true
+}
+
+///|
 /// Provide or clear a live fallback viewport dimensions reader used by
 /// `window.info()` when `primary_window.dimensions()` is zeroed or unset.
 pub fn CapSession::set_fallback_dimensions(
   self : CapSession,
   f : (() -> (Double, Double, Double))?,
 ) -> Unit {
+  self.runtime_hook_epoch += 1
   self.fallback_dimensions = f
 }
 
@@ -1086,6 +1149,7 @@ pub fn CapSession::set_runtime_app_id(
   self : CapSession,
   app_id : String?,
 ) -> Unit {
+  self.runtime_hook_epoch += 1
   self.runtime_app_id = app_id
 }
 
@@ -1095,6 +1159,7 @@ pub fn CapSession::set_runtime_cpu_count(
   self : CapSession,
   f : (() -> Int32)?,
 ) -> Unit {
+  self.runtime_hook_epoch += 1
   self.runtime_cpu_count = f
 }
 

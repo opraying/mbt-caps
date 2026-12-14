@@ -698,13 +698,6 @@ test "render_mbt_js_facade emits mutable FixedArray[Byte] pass-through for outpu
       output_arg=2,
       fn(_, _args) { Ok(Str("{}")) },
     ),
-    @CapTable.OpSpec::new(
-      "readIntoOptBuf",
-      args=[("dest", Opt(Bytes))],
-      ret=Int,
-      output_arg=0,
-      fn(_, _args) { Ok(Int(0)) },
-    ),
   ])
   let facade = t.to_mbt_js_facade(zero_copy_input_bytes=false)
   assert_true(
@@ -731,15 +724,4 @@ test "render_mbt_js_facade emits mutable FixedArray[Byte] pass-through for outpu
     ),
   )
   assert_false(facade.contains("new Uint8Array(__p2)"))
-  assert_true(
-    facade.contains(
-      "pub fn out__facade_read_into_opt_buf(dest : FixedArray[Byte]?) -> Int32",
-    ),
-  )
-  assert_true(
-    facade.contains(
-      "h[\"readIntoOptBuf\"](__p0_ok ? __p0_v : undefined)",
-    ),
-  )
-  assert_false(facade.contains("new Uint8Array(__p0_v)"))
 }

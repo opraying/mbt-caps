@@ -4,16 +4,6 @@
 /// middle layer).
 
 ///|
-pub(all) struct AppSysInfo {
-  platform : String
-  arch : String
-  hostname : String
-  locale : String
-  os_version : String
-  cpu_count : Int32
-}
-
-///|
 priv struct ActiveCapState {
   bundle : NativeCapBundle
   tray_host : @caps_tray.TrayHost

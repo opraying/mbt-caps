@@ -1,12 +1,12 @@
 // Zero-UI, zero-VM capability session lifecycle, namespace routing, and event bus.
 import {
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
   "opraying/host-value/HostValue",
   "opraying/caps/CapPacket" @packet,
   "opraying/caps/CapTable",
   "opraying/caps/CapMount",
-  "opraying/caps/CapBundle",
   "opraying/caps/Fs",
   "opraying/caps/Tray",
   "opraying/caps/Hotkeys",
@@ -24,7 +24,6 @@ import {
   "opraying/caps/CapSession",
   "opraying/caps/CapMount",
   "opraying/caps/CapTable",
-  "opraying/caps/CapBundle",
   "opraying/caps/Tray",
   "opraying/caps/Hotkeys",
   "opraying/caps/AppLinks",

@@ -68,10 +68,10 @@ pub fn[H] OpSpec::new(
   }
   if output_arg >= 0 {
     match args[output_arg].1 {
-      Bytes | Opt(Bytes) => ()
+      Bytes => ()
       _ =>
         abort(
-          "OpSpec::new(\{name}): output_arg \{output_arg} must have type Bytes or Opt(Bytes)",
+          "OpSpec::new(\{name}): output_arg \{output_arg} must have non-optional type Bytes",
         )
     }
   }

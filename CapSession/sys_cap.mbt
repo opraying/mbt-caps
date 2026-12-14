@@ -1,8 +1,8 @@
 ///|
 /// Shared host backing `sys`, `locale`, and `device` capability namespaces
-/// from `NativeCapBundle.core` (`sys_info`, `env_var`) and `SessionScope`.
+/// from `AppSysInfo` and `SessionScope`.
 pub struct SysCapHost {
-  priv sys_info : () -> @CapBundle.AppSysInfo
+  priv sys_info : () -> AppSysInfo
   priv env_var : (String) -> String?
   priv monotonic_nanos : () -> Int64
   priv started_ns : Int64
@@ -12,7 +12,7 @@ pub struct SysCapHost {
 
 ///|
 pub fn SysCapHost::new(
-  sys_info~ : () -> @CapBundle.AppSysInfo,
+  sys_info~ : () -> AppSysInfo,
   env_var~ : (String) -> String?,
   monotonic_nanos~ : () -> Int64,
   get_app_id~ : () -> String,
@@ -188,7 +188,7 @@ pub fn device_cap_table() -> @CapTable.CapTable[SysCapHost] {
 ///|
 /// Package the `sys` capability for `CapSession::mount` or Hermes `extension_of`.
 pub fn sys_cap_mount(
-  sys_info~ : () -> @CapBundle.AppSysInfo,
+  sys_info~ : () -> AppSysInfo,
   env_var~ : (String) -> String?,
   monotonic_nanos~ : () -> Int64,
   get_app_id~ : () -> String = fn() { "app" },
@@ -206,7 +206,7 @@ pub fn sys_cap_mount(
 ///|
 /// Package the `locale` capability for `CapSession::mount` or Hermes `extension_of`.
 pub fn locale_cap_mount(
-  sys_info~ : () -> @CapBundle.AppSysInfo,
+  sys_info~ : () -> AppSysInfo,
   env_var~ : (String) -> String? = fn(_) { None },
   monotonic_nanos~ : () -> Int64 = fn() { 0L },
   get_app_id~ : () -> String = fn() { "app" },
@@ -224,7 +224,7 @@ pub fn locale_cap_mount(
 ///|
 /// Package the `device` capability for `CapSession::mount` or Hermes `extension_of`.
 pub fn device_cap_mount(
-  sys_info~ : () -> @CapBundle.AppSysInfo,
+  sys_info~ : () -> AppSysInfo,
   env_var~ : (String) -> String? = fn(_) { None },
   monotonic_nanos~ : () -> Int64 = fn() { 0L },
   get_app_id~ : () -> String = fn() { "app" },

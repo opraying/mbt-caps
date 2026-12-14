@@ -93,7 +93,25 @@ pub fn[T] ExtensionBag::get_all(
 }
 
 ///|
+/// Return the first attached value matching `tag`, without allocating an array.
+pub fn[T] ExtensionBag::get_first(
+  self : ExtensionBag,
+  tag : ExtensionTag[T],
+) -> T? {
+  for ext in self.entries {
+    if tag.unpack(ext) is Some(v) {
+      return Some(v)
+    }
+  }
+  None
+}
+
+///|
 pub fn ExtensionBag::merge(self : ExtensionBag, other : ExtensionBag) -> Unit {
+  if physical_equal(self.entries, other.entries) {
+    self.entries.append(other.entries.copy())
+    return
+  }
   self.entries.append(other.entries)
 }
 

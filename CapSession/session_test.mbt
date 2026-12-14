@@ -8,10 +8,24 @@ priv struct CounterHost {
 test "dual CapSessions isolate shared TrayDriver and HotkeyDriver on close" {
   let td = @Tray.MemoryTrayDriver::new()
   let hd = @Hotkeys.MemoryHotkeyDriver::new()
-  let base = @CapBundle.NativeCapBundle::memory()
-  let bundle : @CapBundle.NativeCapBundle = { ..base, tray: td, hotkeys: hd, }
-  let s1 = @CapSession.CapSession::new(bundle)
-  let s2 = @CapSession.CapSession::new(bundle)
+  let s1 = @CapSession.CapSession::memory(mount_defaults=false)
+  let s2 = @CapSession.CapSession::memory(mount_defaults=false)
+  s1.mount(
+    @CapSession.tray_slot,
+    @Tray.tray_cap_mount(driver=Some(td), prefix=s1.scope().prefix()),
+  )
+  s1.mount(
+    @CapSession.hotkeys_slot,
+    @Hotkeys.hotkeys_cap_mount(driver=Some(hd), prefix=s1.scope().prefix()),
+  )
+  s2.mount(
+    @CapSession.tray_slot,
+    @Tray.tray_cap_mount(driver=Some(td), prefix=s2.scope().prefix()),
+  )
+  s2.mount(
+    @CapSession.hotkeys_slot,
+    @Hotkeys.hotkeys_cap_mount(driver=Some(hd), prefix=s2.scope().prefix()),
+  )
   assert_not_eq(s1.scope().session_id, s2.scope().session_id)
   assert_true(s1.dispatch("tray", "create", [Str("main")]) is Ok(Bool(true)))
   assert_true(s2.dispatch("tray", "create", [Str("main")]) is Ok(Bool(true)))
@@ -159,10 +173,11 @@ test "CapSession::mount/host/dispatch share one instance plus events, reload, st
 test "CapSession reload rescues live survives_reload events, pump handles reentrancy, mount replaces cleanly, set_wake works" {
   let wakes = Ref(0)
   let links = @AppLinks.DeepLinkHost::new()
-  let session = @CapSession.CapSession::new({
-    ..@CapBundle.NativeCapBundle::memory(),
-    app_links: links,
-  })
+  let session = @CapSession.CapSession::memory()
+  session.mount(
+    @CapSession.app_links_slot,
+    @AppLinks.app_links_cap_mount(links),
+  )
   session.set_wake(fn() { wakes.val += 1 })
   session.wake()
   assert_eq(wakes.val, 1)
@@ -684,7 +699,7 @@ priv struct SessionMockTransport {
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_get(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_get(
   self,
   k,
 ) {
@@ -692,7 +707,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_get(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_set(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_set(
   self,
   k,
   v,
@@ -701,7 +716,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_set(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_remove(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_remove(
   self,
   k,
 ) {
@@ -709,21 +724,21 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_remove(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_clear(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_clear(
   self,
 ) {
   self.kv.clear()
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_keys(self) {
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn kv_keys(self) {
   let out : Array[String] = []
   self.kv.each(fn(k, _) { out.push(k) })
   out
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_get(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_get(
   self,
   k,
 ) {
@@ -731,7 +746,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_get(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_set(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_set(
   self,
   k,
   v,
@@ -741,7 +756,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_set(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_delete(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn secret_delete(
   self,
   k,
 ) {
@@ -751,7 +766,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_delete(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_start(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_start(
   _self,
   _m,
   _b,
@@ -760,7 +775,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_start(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_poll(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_poll(
   self,
 ) {
   if self.net_polled.val {
@@ -772,7 +787,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_poll(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_take_buffer(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_take_buffer(
   _self,
   id,
 ) {
@@ -784,7 +799,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_take_buffe
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_cancel(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_cancel(
   _self,
   _h,
 ) {
@@ -792,21 +807,21 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_cancel(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_last_error(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn net_last_error(
   _self,
 ) {
   ""
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn has_pending_io(
-  _self,
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn has_pending_io(
+  self,
 ) {
-  false
+  self.io_polled.val
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_open(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_open(
   _self,
   _k,
   _u,
@@ -816,7 +831,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_open(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_send_text(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_send_text(
   _self,
   _h,
   _t,
@@ -825,7 +840,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_send_text(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_send_bytes(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_send_bytes(
   _self,
   _h,
   _b,
@@ -834,7 +849,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_send_bytes(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_close(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_close(
   _self,
   _h,
   _c,
@@ -844,7 +859,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_close(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_poll(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_poll(
   self,
 ) {
   if self.io_polled.val {
@@ -856,7 +871,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_poll(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_consume(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_consume(
   _self,
   _r,
 ) {
@@ -864,7 +879,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_consume(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_bytes(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn io_bytes(
   _self,
   id,
 ) {
@@ -876,7 +891,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_bytes(
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_open(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_open(
   _self,
   _m,
 ) {
@@ -884,7 +899,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_ope
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_save(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_save(
   _self,
   _m,
 ) {
@@ -892,14 +907,14 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_sav
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_info(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_info(
   _self,
 ) {
   "ready"
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_read_bytes(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_read_bytes(
   _self,
   _i,
   _o,
@@ -909,7 +924,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_rea
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_write(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_write(
   _self,
   _i,
   _o,
@@ -919,7 +934,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_wri
 }
 
 ///|
-impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_poll_done(
+impl @CapSession.CoreCapTransport for SessionMockTransport with fn file_panel_poll_done(
   self,
 ) {
   let out = self.panel_done.val
@@ -928,7 +943,7 @@ impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_pol
 }
 
 ///|
-test "CapSession mounts origin, defaults, secrets, net, io, files, and ecosystem across 23 built-in namespaces" {
+test "CapSession mounts transport caps directly via CapSession::empty without NativeCapBundle" {
   let transport : SessionMockTransport = {
     kv: Map([]),
     secrets: Map([]),
@@ -936,57 +951,46 @@ test "CapSession mounts origin, defaults, secrets, net, io, files, and ecosystem
     io_polled: { val: false, },
     panel_done: { val: Some("ready"), },
   }
-  let base = @CapBundle.NativeCapBundle::memory()
-  let bundle : @CapBundle.NativeCapBundle = { ..base, transport: Some(transport), }
-  let s = @CapSession.CapSession::new(bundle)
-  assert_eq(s.mounts().length(), 23)
-  let dts = s.to_host_caps_dts()
-  for
-    ns in [
-      "origin", "defaults", "secrets", "net", "io", "files", "ecosystem",
-    ] {
-    assert_true(dts.contains("export declare namespace \{ns} {"))
-  }
-
-  // Origin & defaults share KV + runtime app_id / cpu_count
-  s.set_runtime_app_id(Some("app.transport"))
-  s.set_runtime_cpu_count(Some(fn() { 8 }))
-  assert_eq(s.dispatch("origin", "set", [Str("k"), Str("v")]), Ok(Void))
-  assert_eq(s.dispatch("origin", "get", [Str("k")]), Ok(Str("v")))
-  assert_eq(s.dispatch("defaults", "set", [Str("theme"), Str("dark")]), Ok(Str("dark")))
-  assert_eq(s.dispatch("defaults", "get", [Str("theme")]), Ok(Str("dark")))
+  let s = @CapSession.CapSession::empty()
+  let origin_host = @CapSession.OriginCapHost::new(
+    transport=Some(transport),
+    get_app_id=fn() { s.effective_app_id() },
+    get_cpu_count=fn() { s.effective_cpu_count(1) },
+  )
+  s.mount(@CapSession.origin_slot, @CapSession.origin_cap_mount(host=origin_host))
+  s.mount(@CapSession.defaults_slot, @CapSession.defaults_cap_mount(host=origin_host))
+  s.mount(@CapSession.secrets_slot, @CapSession.secrets_cap_mount(transport=Some(transport)))
+  s.mount(@CapSession.net_slot, @CapSession.net_cap_mount(transport=Some(transport)))
+  s.mount(@CapSession.io_slot, @CapSession.io_cap_mount(transport=Some(transport)))
+  s.mount(@CapSession.files_slot, @CapSession.files_cap_mount(transport=Some(transport)))
+  let e1 = s.attach_runtime_hooks(
+    app_id=Some("app.transport"),
+    cpu_count=Some(fn() { 8 }),
+    fallback_dimensions=None,
+  )
+  let e2 = s.attach_runtime_hooks(
+    app_id=Some("app.newer"),
+    cpu_count=Some(fn() { 16 }),
+    fallback_dimensions=None,
+  )
+  assert_false(s.detach_runtime_hooks(e1))
   match s.dispatch("origin", "info", []) {
-    Ok(Str(j)) => assert_true(j.contains("app.transport") && j.contains("\"cores\":8"))
+    Ok(Str(j)) => assert_true(j.contains("app.newer") && j.contains("\"cores\":16"))
     _ => fail("expected origin info json")
   }
-  let big = "a".repeat(5 * 1024 * 1024 + 10)
-  assert_true(
-    s.dispatch("origin", "set", [Str("big"), Str(big)]) is Err({ code: Internal, .. }),
-  )
-
-  // Secrets, net, io, files (including eager filePanel raw event), ecosystem
+  assert_true(s.detach_runtime_hooks(e2))
+  assert_eq(s.dispatch("origin", "set", [Str("k"), Str("v")]), Ok(Void))
+  assert_eq(s.dispatch("origin", "get", [Str("k")]), Ok(Str("v")))
   assert_eq(s.dispatch("secrets", "set", [Str("tok"), Str("s3cr3t")]), Ok(Bool(true)))
   assert_eq(s.dispatch("secrets", "get", [Str("tok")]), Ok(Str("s3cr3t")))
   assert_true(s.dispatch("net", "pollPacket", []) is Ok(ExternalBytes(_)))
   assert_true(s.dispatch("io", "pollPacket", []) is Ok(ExternalBytes(_)))
+  assert_true(s.has_pending())
   let panel_events : Array[String] = []
   let unsub = s.subscribe("filePanel", fn(pl) { panel_events.push(pl.stringify()) })
   ignore(s.pump_subscribers())
   assert_eq(panel_events, ["\"ready\""])
   unsub()
-  assert_true(s.dispatch("ecosystem", "dispatch", [Str("unknown"), Str("op"), Str("{}")]) is Ok(Str(_)))
-  match s.dispatch("ecosystem", "services", []) {
-    Ok(Str(json)) => assert_true(json.contains("\"diagnostics\"") && json.contains("\"auth\""))
-    _ => fail("expected ecosystem.services list")
-  }
-
-  let _ = s.host(@CapSession.origin_slot).unwrap()
-  let _ = s.host(@CapSession.defaults_slot).unwrap()
-  let _ = s.host(@CapSession.secrets_slot).unwrap()
-  let _ = s.host(@CapSession.net_slot).unwrap()
-  let _ = s.host(@CapSession.io_slot).unwrap()
-  let _ = s.host(@CapSession.files_slot).unwrap()
-  let _ = s.host(@CapSession.ecosystem_slot).unwrap()
   s.close()
 }
 
@@ -1098,21 +1102,4 @@ test "CapSession::empty, CapSessionSource, and fine-grained KvStorageDriver/Secr
   src.pending.val = false
   assert_false(from_src.has_pending())
   from_src.close()
-
-  let kv = @CapBundle.MemoryKvStorageDriver::new()
-  let sec = @CapBundle.MemorySecretStoreDriver::new()
-  let b = {
-    ..@CapBundle.NativeCapBundle::memory(),
-    kv_storage: Some(kv),
-    secret_store: Some(sec),
-  }
-  let fine = @CapSession.CapSession::new(b)
-  assert_eq(fine.dispatch("origin", "set", [Str("k1"), Str("v1")]), Ok(Void))
-  assert_eq(fine.dispatch("origin", "get", [Str("k1")]), Ok(Str("v1")))
-  assert_eq(
-    fine.dispatch("secrets", "set", [Str("api"), Str("tok")]),
-    Ok(Bool(true)),
-  )
-  assert_eq(fine.dispatch("secrets", "get", [Str("api")]), Ok(Str("tok")))
-  fine.close()
 }

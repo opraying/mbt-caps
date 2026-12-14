@@ -460,7 +460,7 @@ pub(all) struct OpenFileDialogSpec {
 pub(all) struct PickedFile {
   name : String
   path : String?
-  size : Int64
+  size : () -> Int64
   mime : String?
   read_bytes : (Int64, Int32) -> Result[Bytes, DesktopIoError]
   write_bytes : (Int64, Bytes) -> Result[Int32, DesktopIoError]

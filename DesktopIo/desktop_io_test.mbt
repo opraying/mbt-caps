@@ -488,11 +488,13 @@ test "DialogHost::show_async validates and dispatches, PickedFile::from_bytes re
     b"abcdef",
   )
   assert_eq(pf.name, "picked.bin")
-  assert_eq(pf.size, 6L)
+  assert_eq((pf.size)(), 6L)
   assert_eq((pf.read_bytes)(2L, 3), Ok(b"cde"))
   assert_eq((pf.read_bytes)(5L, 10), Ok(b"f"))
   assert_eq((pf.read_bytes)(99L, 4), Ok(b""))
   assert_true((pf.read_bytes)(-1L, 4) is Err(_))
   assert_eq((pf.write_bytes)(4L, b"XYZ"), Ok(3))
+  assert_eq((pf.size)(), 7L)
   assert_eq((pf.read_bytes)(0L, 16), Ok(b"abcdXYZ"))
+  assert_true((pf.write_bytes)(16L * 1024L * 1024L, b"overflow") is Err(_))
 }

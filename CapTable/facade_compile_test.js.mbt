@@ -288,3 +288,42 @@ test "generated MBT-JS facade compiles under --target js and preserves Bytes/Opt
   unsub_b()
   assert_eq(batches, ["[{\"id\":1},{\"id\":2}]"])
 }
+
+///|
+extern "js" fn install_mock_outbuf_host_js() -> Unit =
+  #| () => {
+  #|   globalThis.__host = globalThis.__host || {};
+  #|   globalThis.__host["out.js"] = {
+  #|     fillInto(offset, dest) {
+  #|       if (!(dest instanceof Uint8Array)) throw new Error("expected Uint8Array");
+  #|       const start = offset ?? 0;
+  #|       if (dest.length >= 2) {
+  #|         dest[0] = 0x41 + start;
+  #|         dest[1] = 0x42 + start;
+  #|       }
+  #|       return 2;
+  #|     },
+  #|   };
+  #| }
+
+///|
+extern "js" fn __ffi_out__js_fill_into(
+  __has_p0 : Bool,
+  __val_p0 : Double,
+  __val_p1 : FixedArray[Byte],
+) -> Int32 =
+  #| (__p0_ok, __p0_v, __p1) => {
+  #|   const h = globalThis.__host && globalThis.__host["out.js"];
+  #|   return ((h["fillInto"](__p0_ok ? __p0_v : undefined, __p1)) | 0);
+  #| }
+
+///|
+test "compiled --target js FixedArray[Byte] output_arg writes caller buffer in place" {
+  install_mock_outbuf_host_js()
+  let buf = FixedArray::make(4, b'\x00')
+  let n = __ffi_out__js_fill_into(true, 1.0, buf)
+  assert_eq(n, 2)
+  assert_eq(buf[0], b'B')
+  assert_eq(buf[1], b'C')
+  assert_eq(buf[2], b'\x00')
+}

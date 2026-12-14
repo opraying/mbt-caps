@@ -215,4 +215,7 @@ test "CapSchema::to_mbt_js_facade threads output_arg and ExtensionBag isolates t
   assert_eq(bag1.get_all(tag_num), [42])
   assert_eq(merged.get_all(tag_str), ["chart", "video"])
   assert_eq(merged.get_all(tag_num), [42])
+  assert_eq(merged.get_first(tag_str), Some("chart"))
+  bag2.merge(bag2)
+  assert_eq(bag2.get_all(tag_str), ["video", "video"])
 }

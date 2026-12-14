@@ -2,6 +2,7 @@
 // Zero UI-framework dependencies.
 import {
   "opraying/caps/Fs" @sandbox,
+  "opraying/caps/CapSession",
   "opraying/caps/Analytics" @caps_analytics,
   "opraying/caps/AppLinks" @caps_app_links,
   "opraying/caps/Audio" @caps_audio,
@@ -25,6 +26,7 @@ import {
   "opraying/caps/Hotkeys" @caps_hotkeys,
   "opraying/caps/Iap" @caps_iap,
   "opraying/caps/ImageEdit" @caps_imageedit,
+  "opraying/caps/Intl" @caps_intl,
   "opraying/caps/Location" @caps_location,
   "opraying/caps/Menu" @caps_menu,
   "opraying/caps/NetProxy" @caps_netproxy,
@@ -57,6 +59,7 @@ import {
 
 import {
   "opraying/caps/CapBundle" @bundle,
+  "opraying/caps/CapSession",
 } for "test"
 
 supported_targets = "native+js"

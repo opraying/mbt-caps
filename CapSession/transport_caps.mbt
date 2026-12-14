@@ -1,11 +1,9 @@
 ///|
 /// Per-session `origin` / `defaults` key-value storage, locks, and metadata host.
 pub struct OriginCapHost {
-  priv kv_driver : &@CapBundle.KvStorageDriver?
-  priv core : @CapBundle.CoreCapHooks
+  priv kv_driver : &KvStorageDriver
   priv get_app_id : () -> String
   priv get_cpu_count : () -> Int32
-  priv kv : Map[String, String]
   priv subs : Map[Int32, String]
   priv mut next_sub : Int32
   priv held_locks : Map[String, Int32]
@@ -14,22 +12,23 @@ pub struct OriginCapHost {
 
 ///|
 pub fn OriginCapHost::new(
-  kv_driver~ : &@CapBundle.KvStorageDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
-  core~ : @CapBundle.CoreCapHooks = @CapBundle.CoreCapHooks::memory(),
+  kv_driver~ : &KvStorageDriver? = None,
+  transport~ : &CoreCapTransport? = None,
   get_app_id~ : () -> String = fn() { "app" },
   get_cpu_count~ : () -> Int32 = fn() { 1 },
 ) -> OriginCapHost {
-  let resolved_kv : &@CapBundle.KvStorageDriver? = match kv_driver {
-    Some(d) => Some(d)
-    None => transport.map(@CapBundle.transport_as_kv)
+  let resolved_kv : &KvStorageDriver = match kv_driver {
+    Some(d) => d
+    None =>
+      match transport {
+        Some(t) => transport_as_kv(t)
+        None => (MemoryKvStorageDriver::new() : &KvStorageDriver)
+      }
   }
   {
     kv_driver: resolved_kv,
-    core,
     get_app_id,
     get_cpu_count,
-    kv: Map([]),
     subs: Map([]),
     next_sub: 1,
     held_locks: Map([]),
@@ -39,10 +38,7 @@ pub fn OriginCapHost::new(
 
 ///|
 fn OriginCapHost::kv_get(self : OriginCapHost, k : String) -> String? {
-  match self.kv_driver {
-    Some(t) => t.kv_get(k)
-    None => (self.core.kv_get)(k)
-  }
+  self.kv_driver.kv_get(k)
 }
 
 ///|
@@ -68,42 +64,23 @@ fn OriginCapHost::kv_set(
       }
     }
   }
-  self.kv.set(k, v)
-  match self.kv_driver {
-    Some(t) => t.kv_set(k, v)
-    None => (self.core.kv_set)(k, v)
-  }
+  self.kv_driver.kv_set(k, v)
   Ok(())
 }
 
 ///|
 fn OriginCapHost::kv_remove(self : OriginCapHost, k : String) -> Unit {
-  self.kv.remove(k)
-  match self.kv_driver {
-    Some(t) => t.kv_remove(k)
-    None => (self.core.kv_remove)(k)
-  }
+  self.kv_driver.kv_remove(k)
 }
 
 ///|
 fn OriginCapHost::kv_clear(self : OriginCapHost) -> Unit {
-  match self.kv_driver {
-    Some(t) => t.kv_clear()
-    None => self.kv.each(fn(k, _) { (self.core.kv_remove)(k) })
-  }
-  self.kv.clear()
+  self.kv_driver.kv_clear()
 }
 
 ///|
 fn OriginCapHost::kv_keys(self : OriginCapHost) -> Array[String] {
-  match self.kv_driver {
-    Some(t) => t.kv_keys()
-    None => {
-      let out : Array[String] = []
-      self.kv.each(fn(k, _) { out.push(k) })
-      out
-    }
-  }
+  self.kv_driver.kv_keys()
 }
 
 ///|
@@ -258,11 +235,7 @@ pub fn defaults_cap_table() -> @CapTable.CapTable[OriginCapHost] {
         fn(h, args) {
           let k = "defaults:" + @HostValue.arg_str(args, 0)
           let v = @HostValue.arg_str(args, 1)
-          h.kv.set(k, v)
-          match h.kv_driver {
-            Some(t) => t.kv_set(k, v)
-            None => (h.core.kv_set)(k, v)
-          }
+          h.kv_driver.kv_set(k, v)
           Ok(Str(v))
         },
       ),
@@ -300,18 +273,18 @@ pub fn defaults_cap_mount(
 ///|
 /// Per-session `secrets` host delegating to `SecretStoreDriver` or in-memory map.
 pub struct SecretsCapHost {
-  priv driver : &@CapBundle.SecretStoreDriver?
+  priv driver : &SecretStoreDriver?
   priv mem : Map[String, String]
 }
 
 ///|
 pub fn SecretsCapHost::new(
-  driver~ : &@CapBundle.SecretStoreDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &SecretStoreDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> SecretsCapHost {
-  let resolved : &@CapBundle.SecretStoreDriver? = match driver {
+  let resolved : &SecretStoreDriver? = match driver {
     Some(d) => Some(d)
-    None => transport.map(@CapBundle.transport_as_secrets)
+    None => transport.map(transport_as_secrets)
   }
   { driver: resolved, mem: Map([]), }
 }
@@ -386,8 +359,8 @@ pub fn secrets_cap_table() -> @CapTable.CapTable[SecretsCapHost] {
 
 ///|
 pub fn secrets_cap_mount(
-  driver~ : &@CapBundle.SecretStoreDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &SecretStoreDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[SecretsCapHost] {
   @CapMount.CapMount::new(
     secrets_cap_table(),
@@ -399,17 +372,17 @@ pub fn secrets_cap_mount(
 ///|
 /// Per-session `net` HTTP transport host.
 pub struct NetCapHost {
-  priv driver : &@CapBundle.NetIoDriver?
+  priv driver : &NetIoDriver?
 }
 
 ///|
 pub fn NetCapHost::new(
-  driver~ : &@CapBundle.NetIoDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &NetIoDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> NetCapHost {
-  let resolved : &@CapBundle.NetIoDriver? = match driver {
+  let resolved : &NetIoDriver? = match driver {
     Some(d) => Some(d)
-    None => transport.map(@CapBundle.transport_as_net_io)
+    None => transport.map(transport_as_net_io)
   }
   { driver: resolved, }
 }
@@ -544,8 +517,8 @@ pub fn net_cap_table() -> @CapTable.CapTable[NetCapHost] {
 
 ///|
 pub fn net_cap_mount(
-  driver~ : &@CapBundle.NetIoDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &NetIoDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[NetCapHost] {
   @CapMount.CapMount::new(
     net_cap_table(),
@@ -558,19 +531,27 @@ pub fn net_cap_mount(
 ///|
 /// Per-session `io` socket/WebSocket transport host.
 pub struct IoCapHost {
-  priv driver : &@CapBundle.NetIoDriver?
+  priv driver : &NetIoDriver?
 }
 
 ///|
 pub fn IoCapHost::new(
-  driver~ : &@CapBundle.NetIoDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &NetIoDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> IoCapHost {
-  let resolved : &@CapBundle.NetIoDriver? = match driver {
+  let resolved : &NetIoDriver? = match driver {
     Some(d) => Some(d)
-    None => transport.map(@CapBundle.transport_as_net_io)
+    None => transport.map(transport_as_net_io)
   }
   { driver: resolved, }
+}
+
+///|
+pub fn IoCapHost::has_pending(self : IoCapHost) -> Bool {
+  match self.driver {
+    Some(t) => t.has_pending_io()
+    None => false
+  }
 }
 
 ///|
@@ -681,12 +662,13 @@ pub fn io_cap_table() -> @CapTable.CapTable[IoCapHost] {
 
 ///|
 pub fn io_cap_mount(
-  driver~ : &@CapBundle.NetIoDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &NetIoDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[IoCapHost] {
   @CapMount.CapMount::new(
     io_cap_table(),
     make_host=fn() { IoCapHost::new(driver~, transport~) },
+    has_pending=fn(h) { h.has_pending() },
     on_reload=Keep,
   )
 }
@@ -694,17 +676,17 @@ pub fn io_cap_mount(
 ///|
 /// Per-session `files` host backing native open/save file panels and streamed slices.
 pub struct FilesCapHost {
-  priv driver : &@CapBundle.FilePanelDriver?
+  priv driver : &FilePanelDriver?
 }
 
 ///|
 pub fn FilesCapHost::new(
-  driver~ : &@CapBundle.FilePanelDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &FilePanelDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> FilesCapHost {
-  let resolved : &@CapBundle.FilePanelDriver? = match driver {
+  let resolved : &FilePanelDriver? = match driver {
     Some(d) => Some(d)
-    None => transport.map(@CapBundle.transport_as_file_panel)
+    None => transport.map(transport_as_file_panel)
   }
   { driver: resolved, }
 }
@@ -811,8 +793,8 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
 
 ///|
 pub fn files_cap_mount(
-  driver~ : &@CapBundle.FilePanelDriver? = None,
-  transport~ : &@CapBundle.CoreCapTransport? = None,
+  driver~ : &FilePanelDriver? = None,
+  transport~ : &CoreCapTransport? = None,
 ) -> @CapMount.CapMount[FilesCapHost] {
   @CapMount.CapMount::new(
     files_cap_table(),

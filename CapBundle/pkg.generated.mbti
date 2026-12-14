@@ -10,6 +10,7 @@ import {
   "opraying/caps/Biometrics",
   "opraying/caps/Bluetooth",
   "opraying/caps/Camera",
+  "opraying/caps/CapSession",
   "opraying/caps/Clipboard",
   "opraying/caps/CloudSync",
   "opraying/caps/Companion",
@@ -166,15 +167,15 @@ pub fn set_cap_bundle(NativeCapBundle) -> Unit
 
 pub fn settle_cap_net_poll(String?, (Int32) -> Bytes?, Map[Int32, (Result[(Int32, Bytes), String]) -> Unit], () -> Unit) -> Unit
 
-pub fn sys_info() -> AppSysInfo
+pub fn sys_info() -> @CapSession.AppSysInfo
 
-pub fn transport_as_file_panel(&CoreCapTransport) -> &FilePanelDriver
+pub fn transport_as_file_panel(&@CapSession.CoreCapTransport) -> &@CapSession.FilePanelDriver
 
-pub fn transport_as_kv(&CoreCapTransport) -> &KvStorageDriver
+pub fn transport_as_kv(&@CapSession.CoreCapTransport) -> &@CapSession.KvStorageDriver
 
-pub fn transport_as_net_io(&CoreCapTransport) -> &NetIoDriver
+pub fn transport_as_net_io(&@CapSession.CoreCapTransport) -> &@CapSession.NetIoDriver
 
-pub fn transport_as_secrets(&CoreCapTransport) -> &SecretStoreDriver
+pub fn transport_as_secrets(&@CapSession.CoreCapTransport) -> &@CapSession.SecretStoreDriver
 
 pub fn tray_create(String, title? : String, tooltip? : String, icon_name? : String?) -> Result[Unit, String]
 
@@ -187,15 +188,6 @@ pub fn window_menu_set(String, @Menu.MenuSpec) -> Result[Unit, String]
 // Errors
 
 // Types and methods
-pub(all) struct AppSysInfo {
-  platform : String
-  arch : String
-  hostname : String
-  locale : String
-  os_version : String
-  cpu_count : Int32
-}
-
 pub(all) struct CoreCapHooks {
   clipboard_read : () -> String
   clipboard_write : (String) -> Unit
@@ -205,7 +197,7 @@ pub(all) struct CoreCapHooks {
   secret_get : (String) -> String?
   secret_set : (String, String) -> Bool
   secret_delete : (String) -> Bool
-  sys_info : () -> AppSysInfo
+  sys_info : () -> @CapSession.AppSysInfo
   http_request : (String, String, Array[(String, String)], Bytes, (Result[(Int32, Bytes), String]) -> Unit) -> Unit
   pick_open_file : ((String?) -> Unit) -> Unit
   pick_save_file : (String, (String?) -> Unit) -> Unit
@@ -214,20 +206,9 @@ pub(all) struct CoreCapHooks {
   env_var : (String) -> String?
   sandbox_backend : (String) -> @Fs.FsBackend
 }
-pub fn CoreCapHooks::from_transport(&CoreCapTransport, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit, enable_file_panel? : Bool) -> Self
+pub fn CoreCapHooks::from_drivers(kv~ : &@CapSession.KvStorageDriver, secrets~ : &@CapSession.SecretStoreDriver, net_io~ : &@CapSession.NetIoDriver, file_panel? : &@CapSession.FilePanelDriver, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> @CapSession.AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit) -> Self
+pub fn CoreCapHooks::from_transport(&@CapSession.CoreCapTransport, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> @CapSession.AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit, enable_file_panel? : Bool) -> Self
 pub fn CoreCapHooks::memory(platform? : String, arch? : String, hostname? : String, locale? : String, os_version? : String, cpu_count? : Int32) -> Self
-
-pub struct MemoryKvStorageDriver {
-  // private fields
-}
-pub fn MemoryKvStorageDriver::new() -> Self
-pub impl KvStorageDriver for MemoryKvStorageDriver
-
-pub struct MemorySecretStoreDriver {
-  // private fields
-}
-pub fn MemorySecretStoreDriver::new() -> Self
-pub impl SecretStoreDriver for MemorySecretStoreDriver
 
 pub(all) struct NativeCapBundle {
   core : CoreCapHooks
@@ -291,11 +272,11 @@ pub(all) struct NativeCapBundle {
   companion : &@Companion.CompanionDriver
   audio_graph : @WebAudio.AudioSessionRegistry
   audio_context_factory : ((Double, Int32) -> @WebAudio.AudioContext raise @WebAudio.AudioError)?
-  transport : &CoreCapTransport?
-  kv_storage : &KvStorageDriver?
-  secret_store : &SecretStoreDriver?
-  net_io : &NetIoDriver?
-  file_panel : &FilePanelDriver?
+  transport : &@CapSession.CoreCapTransport?
+  kv_storage : &@CapSession.KvStorageDriver?
+  secret_store : &@CapSession.SecretStoreDriver?
+  net_io : &@CapSession.NetIoDriver?
+  file_panel : &@CapSession.FilePanelDriver?
 }
 pub fn NativeCapBundle::analytics_host(Self) -> @Analytics.AnalyticsHost
 pub fn NativeCapBundle::auth_host(Self) -> @Auth.AuthHost
@@ -313,21 +294,21 @@ pub fn NativeCapBundle::discovery_host(Self) -> @Discovery.DiscoveryHost
 pub fn NativeCapBundle::dispatch_service_op(Self, String, String, String) -> String
 pub fn NativeCapBundle::extensions_host(Self) -> @Extensions.ExtensionsHost
 pub fn NativeCapBundle::eyedropper_host(Self) -> @DesktopIo.EyedropperHost
-pub fn NativeCapBundle::file_panel_driver(Self) -> &FilePanelDriver?
+pub fn NativeCapBundle::file_panel_driver(Self) -> &@CapSession.FilePanelDriver?
 pub fn NativeCapBundle::gamepad_host(Self) -> @Gamepad.GamepadHost
 pub fn NativeCapBundle::gameservices_host(Self) -> @GameServices.GameServicesHost
 pub fn NativeCapBundle::haptics_host(Self) -> @Haptics.HapticsHost
 pub fn NativeCapBundle::health_host(Self) -> @Health.HealthHost
 pub fn NativeCapBundle::iap_host(Self) -> @Iap.IapHost
 pub fn NativeCapBundle::imageedit_host(Self) -> @ImageEdit.ImageEditHost
-pub fn NativeCapBundle::kv_driver(Self) -> &KvStorageDriver?
+pub fn NativeCapBundle::kv_driver(Self) -> &@CapSession.KvStorageDriver?
 pub fn NativeCapBundle::launcher_host(Self) -> @DesktopIo.LauncherHost
 pub fn NativeCapBundle::location_host(Self) -> @Location.LocationHost
 pub fn NativeCapBundle::maps_host(Self) -> @Maps.MapsHost
 pub fn NativeCapBundle::memory(platform? : String) -> Self
-pub fn NativeCapBundle::net_io_driver(Self) -> &NetIoDriver?
+pub fn NativeCapBundle::net_io_driver(Self) -> &@CapSession.NetIoDriver?
 pub fn NativeCapBundle::netproxy_resolver(Self) -> @NetProxy.NetProxyResolver
-pub fn NativeCapBundle::new(core~ : CoreCapHooks, window_manager~ : &@Window.WindowManagerDriver, tray~ : &@Tray.TrayDriver, hotkeys~ : &@Hotkeys.HotkeyDriver, audio~ : &@WebAudio.AudioOutputDriver, crypto~ : &@Crypto.CryptoDriver, dialog~ : &@DesktopIo.DialogDriver, notification~ : &@DesktopIo.NotificationDriver, dnd_host~ : @DesktopIo.DndHost, sqlite~ : &@Db.SqliteDriver, pty~ : &@Terminal.PtyDriver, clipboard~ : &@Clipboard.ClipboardDriver, app_links~ : @AppLinks.DeepLinkHost, menu~ : &@Menu.MenuDriver, camera? : &@Camera.CameraDriver, biometrics? : &@Biometrics.BiometricDriver, haptics? : &@Haptics.HapticsDriver, share? : &@Share.ShareDriver, process? : &@Process.ProcessDriver, netproxy? : &@NetProxy.ProxyResolverDriver, discovery? : &@Discovery.DiscoveryDriver, permissions? : &@Permissions.PermissionDriver, single_instance? : &@AppLinks.SingleInstanceDriver, login_item? : &@AppLinks.LoginItemDriver, sensors? : &@Sensors.SensorDriver, eyedropper? : &@DesktopIo.EyedropperProvider, updater? : &@Updater.UpdaterDriver, iap? : &@Iap.IapDriver, push? : &@Push.PushDriver, location? : &@Location.LocationDriver, auth? : &@Auth.AuthDriver, bluetooth? : &@Bluetooth.BleDriver, nfc? : &@Nfc.NfcDriver, power? : &@Power.PowerDriver, background? : &@Background.BackgroundDriver, speech? : &@Speech.SpeechDriver, now_playing? : &@NowPlaying.NowPlayingDriver, vision? : &@Vision.VisionDriver, gamepad? : &@Gamepad.GamepadDriver, cloud_sync? : &@CloudSync.CloudSyncDriver, diagnostics? : &@Diagnostics.DiagnosticsDriver, compliance? : &@Compliance.ComplianceDriver, extensions? : &@Extensions.ExtensionsDriver, recorder? : &@Recorder.RecorderDriver, launcher? : &@DesktopIo.LauncherDriver, pim? : &@Pim.PimDriver, health? : &@Health.HealthDriver, device? : &@Device.DeviceDriver, print_pdf? : &@PrintPdf.PrintPdfDriver, gameservices? : &@GameServices.GameServicesDriver, webrtc? : &@WebRtc.WebRtcDriver, maps? : &@Maps.MapsDriver, photos? : &@Photos.PhotosDriver, imageedit? : &@ImageEdit.ImageEditDriver, analytics? : &@Analytics.AnalyticsDriver, recent_docs? : &@DesktopIo.RecentDocsDriver, companion? : &@Companion.CompanionDriver, audio_graph? : @WebAudio.AudioSessionRegistry, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, audio_context_factory? : ((Double, Int32) -> @WebAudio.AudioContext raise @WebAudio.AudioError)?, transport? : &CoreCapTransport?, kv_storage? : &KvStorageDriver?, secret_store? : &SecretStoreDriver?, net_io? : &NetIoDriver?, file_panel? : &FilePanelDriver?) -> Self
+pub fn NativeCapBundle::new(core~ : CoreCapHooks, window_manager~ : &@Window.WindowManagerDriver, tray~ : &@Tray.TrayDriver, hotkeys~ : &@Hotkeys.HotkeyDriver, audio~ : &@WebAudio.AudioOutputDriver, crypto~ : &@Crypto.CryptoDriver, dialog~ : &@DesktopIo.DialogDriver, notification~ : &@DesktopIo.NotificationDriver, dnd_host~ : @DesktopIo.DndHost, sqlite~ : &@Db.SqliteDriver, pty~ : &@Terminal.PtyDriver, clipboard~ : &@Clipboard.ClipboardDriver, app_links~ : @AppLinks.DeepLinkHost, menu~ : &@Menu.MenuDriver, camera? : &@Camera.CameraDriver, biometrics? : &@Biometrics.BiometricDriver, haptics? : &@Haptics.HapticsDriver, share? : &@Share.ShareDriver, process? : &@Process.ProcessDriver, netproxy? : &@NetProxy.ProxyResolverDriver, discovery? : &@Discovery.DiscoveryDriver, permissions? : &@Permissions.PermissionDriver, single_instance? : &@AppLinks.SingleInstanceDriver, login_item? : &@AppLinks.LoginItemDriver, sensors? : &@Sensors.SensorDriver, eyedropper? : &@DesktopIo.EyedropperProvider, updater? : &@Updater.UpdaterDriver, iap? : &@Iap.IapDriver, push? : &@Push.PushDriver, location? : &@Location.LocationDriver, auth? : &@Auth.AuthDriver, bluetooth? : &@Bluetooth.BleDriver, nfc? : &@Nfc.NfcDriver, power? : &@Power.PowerDriver, background? : &@Background.BackgroundDriver, speech? : &@Speech.SpeechDriver, now_playing? : &@NowPlaying.NowPlayingDriver, vision? : &@Vision.VisionDriver, gamepad? : &@Gamepad.GamepadDriver, cloud_sync? : &@CloudSync.CloudSyncDriver, diagnostics? : &@Diagnostics.DiagnosticsDriver, compliance? : &@Compliance.ComplianceDriver, extensions? : &@Extensions.ExtensionsDriver, recorder? : &@Recorder.RecorderDriver, launcher? : &@DesktopIo.LauncherDriver, pim? : &@Pim.PimDriver, health? : &@Health.HealthDriver, device? : &@Device.DeviceDriver, print_pdf? : &@PrintPdf.PrintPdfDriver, gameservices? : &@GameServices.GameServicesDriver, webrtc? : &@WebRtc.WebRtcDriver, maps? : &@Maps.MapsDriver, photos? : &@Photos.PhotosDriver, imageedit? : &@ImageEdit.ImageEditDriver, analytics? : &@Analytics.AnalyticsDriver, recent_docs? : &@DesktopIo.RecentDocsDriver, companion? : &@Companion.CompanionDriver, audio_graph? : @WebAudio.AudioSessionRegistry, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, audio_context_factory? : ((Double, Int32) -> @WebAudio.AudioContext raise @WebAudio.AudioError)?, transport? : &@CapSession.CoreCapTransport?, kv_storage? : &@CapSession.KvStorageDriver?, secret_store? : &@CapSession.SecretStoreDriver?, net_io? : &@CapSession.NetIoDriver?, file_panel? : &@CapSession.FilePanelDriver?) -> Self
 pub fn NativeCapBundle::nfc_host(Self) -> @Nfc.NfcHost
 pub fn NativeCapBundle::now_playing_host(Self) -> @NowPlaying.NowPlayingHost
 pub fn NativeCapBundle::permission_flow(Self, app_name? : String) -> @Permissions.PermissionFlow
@@ -339,7 +320,7 @@ pub fn NativeCapBundle::process_host(Self) -> @Process.ProcessHost
 pub fn NativeCapBundle::push_host(Self) -> @Push.PushHost
 pub fn NativeCapBundle::recent_docs_host(Self) -> @DesktopIo.RecentDocsHost
 pub fn NativeCapBundle::recorder_host(Self) -> @Recorder.RecorderHost
-pub fn NativeCapBundle::secret_driver(Self) -> &SecretStoreDriver?
+pub fn NativeCapBundle::secret_driver(Self) -> &@CapSession.SecretStoreDriver?
 pub fn NativeCapBundle::sensor_host(Self) -> @Sensors.SensorHost
 pub fn NativeCapBundle::service_names() -> Array[String]
 pub fn NativeCapBundle::share_host(Self) -> @Share.ShareHost
@@ -347,75 +328,23 @@ pub fn NativeCapBundle::speech_host(Self) -> @Speech.SpeechHost
 pub fn NativeCapBundle::updater_host(Self) -> @Updater.UpdaterHost
 pub fn NativeCapBundle::vision_host(Self) -> @Vision.VisionHost
 pub fn NativeCapBundle::webrtc_host(Self) -> @WebRtc.WebRtcHost
+pub impl @CapSession.CapSessionSource for NativeCapBundle
 
 // Type aliases
+pub using @CapSession {type AppSysInfo}
+
+pub using @CapSession {type MemoryKvStorageDriver}
+
+pub using @CapSession {type MemorySecretStoreDriver}
+
+pub using @CapSession {trait CoreCapTransport}
+
+pub using @CapSession {trait FilePanelDriver}
+
+pub using @CapSession {trait KvStorageDriver}
+
+pub using @CapSession {trait NetIoDriver}
+
+pub using @CapSession {trait SecretStoreDriver}
 
 // Traits
-pub(open) trait CoreCapTransport {
-  fn kv_get(Self, String) -> String?
-  fn kv_set(Self, String, String) -> Unit
-  fn kv_remove(Self, String) -> Unit
-  fn kv_clear(Self) -> Unit
-  fn kv_keys(Self) -> Array[String]
-  fn secret_get(Self, String) -> Result[String?, String]
-  fn secret_set(Self, String, String) -> Result[Unit, String]
-  fn secret_delete(Self, String) -> Result[Bool, String]
-  fn net_start(Self, String, Bytes) -> Int32
-  fn net_poll(Self) -> String?
-  fn net_take_buffer(Self, Int32) -> Bytes?
-  fn net_cancel(Self, Int32) -> Unit
-  fn net_last_error(Self) -> String
-  fn has_pending_io(Self) -> Bool
-  fn io_open(Self, String, String, String) -> Int32
-  fn io_send_text(Self, Int32, String) -> Unit
-  fn io_send_bytes(Self, Int32, Bytes) -> Unit
-  fn io_close(Self, Int32, Int32, String) -> Unit
-  fn io_poll(Self) -> String?
-  fn io_consume(Self, Int32) -> Unit
-  fn io_bytes(Self, Int32) -> Bytes?
-  fn file_panel_open(Self, String) -> String
-  fn file_panel_save(Self, String) -> String
-  fn file_panel_info(Self) -> String
-  fn file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
-  fn file_panel_write(Self, Int32, Int32, Bytes) -> Int32
-  fn file_panel_poll_done(Self) -> String?
-}
-
-pub(open) trait FilePanelDriver {
-  fn file_panel_open(Self, String) -> String
-  fn file_panel_save(Self, String) -> String
-  fn file_panel_info(Self) -> String
-  fn file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
-  fn file_panel_write(Self, Int32, Int32, Bytes) -> Int32
-  fn file_panel_poll_done(Self) -> String?
-}
-
-pub(open) trait KvStorageDriver {
-  fn kv_get(Self, String) -> String?
-  fn kv_set(Self, String, String) -> Unit
-  fn kv_remove(Self, String) -> Unit
-  fn kv_clear(Self) -> Unit
-  fn kv_keys(Self) -> Array[String]
-}
-
-pub(open) trait NetIoDriver {
-  fn net_start(Self, String, Bytes) -> Int32
-  fn net_poll(Self) -> String?
-  fn net_take_buffer(Self, Int32) -> Bytes?
-  fn net_cancel(Self, Int32) -> Unit
-  fn net_last_error(Self) -> String
-  fn has_pending_io(Self) -> Bool
-  fn io_open(Self, String, String, String) -> Int32
-  fn io_send_text(Self, Int32, String) -> Unit
-  fn io_send_bytes(Self, Int32, Bytes) -> Unit
-  fn io_close(Self, Int32, Int32, String) -> Unit
-  fn io_poll(Self) -> String?
-  fn io_consume(Self, Int32) -> Unit
-  fn io_bytes(Self, Int32) -> Bytes?
-}
-
-pub(open) trait SecretStoreDriver {
-  fn secret_get(Self, String) -> Result[String?, String]
-  fn secret_set(Self, String, String) -> Result[Unit, String]
-  fn secret_delete(Self, String) -> Result[Bool, String]
-}

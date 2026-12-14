@@ -159,7 +159,7 @@ impl DialogDriver with fn show_dialog_async(self, spec, on_complete) {
 pub(all) struct PickedFile {
   name : String
   path : String?
-  size : Int64
+  size : () -> Int64
   mime : String?
   read_bytes : (Int64, Int32) -> Result[Bytes, DesktopIoError]
   write_bytes : (Int64, Bytes) -> Result[Int32, DesktopIoError]
@@ -173,6 +173,7 @@ pub fn PickedFile::from_bytes(
   mime? : String,
   data : Bytes,
 ) -> PickedFile {
+  let max_bytes = 16 * 1024 * 1024
   let buf : Array[Byte] = Array::make(data.length(), b'\x00')
   for i = 0; i < data.length(); i = i + 1 {
     buf[i] = data[i]
@@ -180,7 +181,7 @@ pub fn PickedFile::from_bytes(
   {
     name,
     path,
-    size: data.length().to_int64(),
+    size: fn() { buf.length().to_int64() },
     mime,
     read_bytes: fn(offset, max) {
       if offset < 0L || max < 0 {
@@ -200,7 +201,7 @@ pub fn PickedFile::from_bytes(
       Ok(Bytes::from_array(buf[start:start + take]))
     },
     write_bytes: fn(offset, chunk) {
-      if offset < 0L || offset > 16L * 1024L * 1024L {
+      if offset < 0L || offset > max_bytes.to_int64() {
         return Err(
           DesktopIoError::InvalidSpec(
             "PickedFile::write_bytes: invalid write offset",
@@ -208,6 +209,13 @@ pub fn PickedFile::from_bytes(
         )
       }
       let start = offset.to_int()
+      if chunk.length() > max_bytes - start {
+        return Err(
+          DesktopIoError::InvalidSpec(
+            "PickedFile::write_bytes: write exceeds 16 MiB limit",
+          ),
+        )
+      }
       let needed = start + chunk.length()
       while buf.length() < needed {
         buf.push(b'\x00')

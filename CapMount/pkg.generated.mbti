@@ -127,6 +127,7 @@ pub struct ExtensionBag {
 pub fn[T] ExtensionBag::add(Self, ExtensionTag[T], T) -> Unit
 pub fn ExtensionBag::copy(Self) -> Self
 pub fn[T] ExtensionBag::get_all(Self, ExtensionTag[T]) -> Array[T]
+pub fn[T] ExtensionBag::get_first(Self, ExtensionTag[T]) -> T?
 pub fn ExtensionBag::is_empty(Self) -> Bool
 pub fn ExtensionBag::length(Self) -> Int32
 pub fn ExtensionBag::merge(Self, Self) -> Unit
