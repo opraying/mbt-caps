@@ -8,6 +8,8 @@ import {
   "opraying/caps/Tray",
   "opraying/caps/Hotkeys",
   "opraying/caps/AppLinks",
+  "opraying/caps/Clipboard",
+  "opraying/caps/Intl",
 }
 
 import {

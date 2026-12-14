@@ -447,3 +447,20 @@ test "CapSession mount_defaults=false creates an empty session without privilege
   )
   clean.close()
 }
+
+///|
+test "CapSession mounts default clipboard and intl via CapSlot and includes them in to_host_caps_dts" {
+  let s = @CapSession.CapSession::memory()
+  let clip = s.host(@CapSession.clipboard_slot).unwrap()
+  clip.write_text("from-slot")
+  assert_eq(s.dispatch("clipboard", "read", []), Ok(Str("from-slot")))
+  assert_eq(
+    s.dispatch("intl", "canonicalLocale", [Str("zh_cn")]),
+    Ok(Str("zh-CN")),
+  )
+  let _ = s.host(@CapSession.intl_slot).unwrap()
+  let dts = s.to_host_caps_dts()
+  assert_true(dts.contains("export declare namespace clipboard {"))
+  assert_true(dts.contains("export declare namespace intl {"))
+  s.close()
+}

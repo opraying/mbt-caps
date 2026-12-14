@@ -3,9 +3,16 @@ package "opraying/caps/Intl"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
+  "opraying/host-value/HostValue",
 }
 
 // Values
+pub fn intl_cap_mount() -> @CapMount.CapMount[IntlSession]
+
+pub fn intl_cap_table() -> @CapTable.CapTable[IntlSession]
+
 pub fn pack_caps_word_ends(SegmentGranularity, Array[SegmentBoundary]) -> Array[Int32]
 
 pub fn parse_bcp47(String) -> LocaleId raise IntlError
@@ -91,6 +98,23 @@ pub fn FallbackIntlDriver::plural_categories(Self, LocaleId, PluralType) -> Arra
 pub fn FallbackIntlDriver::select_plural(Self, LocaleId, PluralType, Double) -> PluralCategory raise IntlError
 pub fn FallbackIntlDriver::select_plural_range(Self, LocaleId, PluralType, Double, Double) -> PluralCategory raise IntlError
 pub impl IntlDriver for FallbackIntlDriver
+
+pub struct IntlSession {
+  // private fields
+}
+pub fn IntlSession::canonical_locale(Self, String) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::close(Self, Int32) -> Unit
+pub fn IntlSession::close_all(Self) -> Unit
+pub fn IntlSession::display_of(Self, Int32, Int32, String) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::list_format(Self, Int32, String) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::new() -> Self
+pub fn IntlSession::open(Self, Int32, String, Int32, Int32, Bool) -> Result[Int32, @HostValue.HostError]
+pub fn IntlSession::plural_categories(Self, Int32) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::plural_category(Self, String, Double) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::plural_select(Self, Int32, Double) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::plural_select_range(Self, Int32, Double, Double) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::relative_format(Self, Int32, Double, String) -> Result[String, @HostValue.HostError]
+pub fn IntlSession::segment_words(Self, String, String) -> Result[Int32, @HostValue.HostError]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ListFormatOptions {

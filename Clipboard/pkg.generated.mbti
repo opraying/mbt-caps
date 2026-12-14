@@ -3,6 +3,8 @@ package "opraying/caps/Clipboard"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
 }
 
 // Values
@@ -11,6 +13,10 @@ pub const MAX_CLIPBOARD_IMAGE_BYTES : Int32 = 50331648
 pub fn allowed_types() -> Array[String]
 
 pub fn bytes_from_data_uri(String) -> Bytes
+
+pub fn clipboard_cap_mount(driver? : &ClipboardDriver?) -> @CapMount.CapMount[ClipboardSession]
+
+pub fn clipboard_cap_table() -> @CapTable.CapTable[ClipboardSession]
 
 pub fn decode_base64(String) -> Bytes
 
@@ -57,6 +63,28 @@ pub(all) struct ClipboardItem {
   files : Array[String]
 }
 pub fn ClipboardItem::empty() -> Self
+
+pub struct ClipboardSession {
+  // private fields
+}
+pub fn ClipboardSession::change_count(Self) -> Int32
+pub fn ClipboardSession::clear(Self) -> Unit
+pub fn ClipboardSession::clear_blobs(Self) -> Unit
+pub fn ClipboardSession::get_files_json(Self) -> String
+pub fn ClipboardSession::get_image_meta_json(Self) -> String?
+pub fn ClipboardSession::has_files(Self) -> Bool
+pub fn ClipboardSession::has_html(Self) -> Bool
+pub fn ClipboardSession::has_image(Self) -> Bool
+pub fn ClipboardSession::has_text(Self) -> Bool
+pub fn ClipboardSession::host(Self) -> ClipboardHost
+pub fn ClipboardSession::new(&ClipboardDriver) -> Self
+pub fn ClipboardSession::read_text(Self) -> String
+pub fn ClipboardSession::read_type(Self, String) -> Int32?
+pub fn ClipboardSession::take_bytes(Self, Int32) -> Bytes?
+pub fn ClipboardSession::write_files_json(Self, String) -> Int32
+pub fn ClipboardSession::write_rgba(Self, Int32, Int32, Bytes) -> Bool
+pub fn ClipboardSession::write_text(Self, String) -> Unit
+pub fn ClipboardSession::write_type(Self, String, Bytes) -> Unit
 
 pub struct MemoryClipboardDriver {
   // private fields

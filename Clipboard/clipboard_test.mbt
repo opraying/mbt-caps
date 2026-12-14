@@ -166,3 +166,53 @@ test "ClipboardDriver concealed text tracking and default delegation" {
   assert_eq(min_host.write_concealed_text("delegated-secret"), true)
   assert_eq(min_host.read_text(), "delegated-secret")
 }
+
+///|
+test "clipboard_cap_table and ClipboardSession support ordinal dispatch, typed blobs, images, files, and to_dts" {
+  let drv = @clipboard.MemoryClipboardDriver::new()
+  let mount = @clipboard.clipboard_cap_mount(driver=Some(drv))
+  let live = mount.instance()
+  assert_true(live.dispatch("write", [Str("hello")]) is Ok(Void))
+  assert_eq(live.dispatch("read", []), Ok(Str("hello")))
+  assert_eq(live.dispatch_ordinal(9, []), Ok(Int(1))) // changeCount
+  assert_true(
+    live.dispatch("writeType", [Str("text/html"), Bytes(b"<b>hi</b>")])
+    is Ok(Void),
+  )
+  assert_true(live.dispatch("hasHtml", []) is Ok(Bool(true)))
+  match live.dispatch("readType", [Str("text/html")]) {
+    Ok(Int(id)) =>
+      match live.dispatch("bytes", [Number(id.to_double())]) {
+        Ok(ExternalBytes(b)) => assert_eq(b, b"<b>hi</b>")
+        _ => abort("unexpected bytes result")
+      }
+    _ => abort("unexpected readType result")
+  }
+  assert_true(
+    live.dispatch(
+      "writeRgba",
+      [Number(1.0), Number(1.0), Bytes(b"\x11\x22\x33\x44")],
+    )
+    is Ok(Bool(true)),
+  )
+  assert_true(live.dispatch("hasImage", []) is Ok(Bool(true)))
+  match live.dispatch("getImage", []) {
+    Ok(Str(meta)) => assert_true(meta.contains("\"width\":1"))
+    _ => abort("unexpected getImage result")
+  }
+  assert_eq(
+    live.dispatch("writeFiles", [Str("[\"/tmp/a.txt\"]")]),
+    Ok(Int(1)),
+  )
+  assert_eq(live.dispatch("getFiles", []), Ok(Str("[\"/tmp/a.txt\"]")))
+  assert_true(live.dispatch("clear", []) is Ok(Void))
+  assert_eq(live.dispatch("read", []), Ok(Str("")))
+  let dts = @clipboard.clipboard_cap_table().to_dts()
+  assert_true(dts.contains("export declare namespace clipboard {"))
+  assert_true(
+    dts.contains(
+      "function writeType(mime: string, data: ArrayBufferView | ArrayBuffer): void;",
+    ),
+  )
+  live.close()
+}

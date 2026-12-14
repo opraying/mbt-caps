@@ -194,3 +194,53 @@ test "UAX #29 Segmenter fallback handles UTF-16 surrogates, emoji ZWJ, flags, CR
     assert_true(m.retires_caps_intl_icu)
   }
 }
+
+///|
+test "intl_cap_table and IntlSession support open/format/segmentWords/close and to_dts" {
+  let mount = @intl.intl_cap_mount()
+  let live = mount.instance()
+  assert_eq(
+    live.dispatch("canonicalLocale", [Str("en_us")]),
+    Ok(Str("en-US")),
+  )
+  assert_eq(
+    live.dispatch("pluralCategory", [Str("en-US"), Number(2.0)]),
+    Ok(Str("other")),
+  )
+  assert_eq(
+    live.dispatch("segmentWords", [Str("en-US"), Str("Hello, world!")]),
+    Ok(Int(5)),
+  )
+  let id = match
+    live.dispatch(
+      "open",
+      [Number(0.0), Str("en-US"), Number(0.0), Number(0.0), Number(0.0)],
+    ) {
+    Ok(Int(id)) => id
+    _ => abort("unexpected intl.open")
+  }
+  assert_eq(
+    live.dispatch_ordinal(2, [Number(id.to_double()), Number(1.0)]),
+    Ok(Str("one")),
+  )
+  assert_eq(
+    live.dispatch(
+      "relativeFormat",
+      [Number(id.to_double()), Number(-1.0), Str("day")],
+    ),
+    Ok(Str("yesterday")),
+  )
+  assert_eq(
+    live.dispatch("listFormat", [Number(id.to_double()), Str("a\u{001f}b")]),
+    Ok(Str("a and b")),
+  )
+  assert_true(live.dispatch("close", [Number(id.to_double())]) is Ok(Void))
+  assert_true(
+    live.dispatch("pluralSelect", [Number(id.to_double()), Number(1.0)])
+    is Err({ code: NotFound, .. }),
+  )
+  let dts = @intl.intl_cap_table().to_dts()
+  assert_true(dts.contains("export declare namespace intl {"))
+  assert_true(dts.contains("function canonicalLocale(tag: string): string;"))
+  live.close()
+}

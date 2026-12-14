@@ -17,6 +17,18 @@ pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession] = @CapMoun
 )
 
 ///|
+/// Built-in typed slot for the per-session clipboard manager.
+pub let clipboard_slot : @CapMount.CapSlot[@Clipboard.ClipboardSession] = @CapMount.CapSlot::new(
+  "clipboard",
+)
+
+///|
+/// Built-in typed slot for the per-session Intl / UAX #29 handle table.
+pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession] = @CapMount.CapSlot::new(
+  "intl",
+)
+
+///|
 /// Event emitted by `CapSession::pump`, qualified by capability namespace.
 #derive(Eq, Debug)
 pub(all) struct NamespacedCapEvent {
@@ -191,8 +203,8 @@ pub fn CapSession::new(
 }
 
 ///|
-/// Mount the standard desktop capabilities (`tray`, `hotkeys`, `appLinks`) using
-/// the same generic `mount` path available to any capability.
+/// Mount the standard capabilities (`tray`, `hotkeys`, `appLinks`, `clipboard`,
+/// `intl`) using the same generic `mount` path available to any capability.
 pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
   let prefix = self.scope.prefix()
   self.mount(
@@ -207,6 +219,11 @@ pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
     app_links_slot,
     @AppLinks.app_links_cap_mount(self.bundle.app_links),
   )
+  self.mount(
+    clipboard_slot,
+    @Clipboard.clipboard_cap_mount(driver=Some(self.bundle.clipboard)),
+  )
+  self.mount(intl_slot, @Intl.intl_cap_mount())
 }
 
 ///|

@@ -7,8 +7,10 @@ import {
   "opraying/caps/AppLinks",
   "opraying/caps/CapBundle",
   "opraying/caps/CapMount",
+  "opraying/caps/Clipboard",
   "opraying/caps/Fs",
   "opraying/caps/Hotkeys",
+  "opraying/caps/Intl",
   "opraying/caps/Tray",
   "opraying/host-value/HostValue",
 }
@@ -16,7 +18,11 @@ import {
 // Values
 pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession]
 
+pub let clipboard_slot : @CapMount.CapSlot[@Clipboard.ClipboardSession]
+
 pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost]
+
+pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession]
 
 pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
 
