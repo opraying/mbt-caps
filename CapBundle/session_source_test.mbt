@@ -329,3 +329,83 @@ test "NativeCapBundle implements CapSessionSource across transport and fine-grai
   assert_eq(sec.secret_get("api"), Ok(Some("tok")))
   fine.close()
 }
+
+///|
+test "CoreCapHooks::from_drivers does not steal files completion from CapSession::pump_subscribers" {
+  let kv = @bundle.MemoryKvStorageDriver::new()
+  let sec = @bundle.MemorySecretStoreDriver::new()
+  let dlg = @caps_desktop_io.MemoryDialogDriver::new()
+  dlg.push_response(Paths(["/picked/shared.txt"]))
+  let wakes = Ref(0)
+  let panel = @CapSession.DialogBackedFilePanel::new(
+    dlg,
+    open_picked=fn(path, _save) {
+      Ok(
+        @caps_desktop_io.PickedFile::from_bytes(
+          name="shared.txt",
+          path~,
+          b"shared-data",
+        ),
+      )
+    },
+    wake=fn() { wakes.val += 1 },
+  )
+  let core = @bundle.CoreCapHooks::from_drivers(
+    kv~,
+    secrets=sec,
+    net_io=(BundleMockTransport::{
+      kv: Map([]),
+      secrets: Map([]),
+      net_polled: Ref(true),
+      io_polled: Ref(true),
+      panel_done: Ref(None),
+    } : &@CapSession.CoreCapTransport)
+      |> @bundle.transport_as_net_io,
+    file_panel=panel,
+    clipboard=@caps_clipboard.MemoryClipboardDriver::new(),
+    sys_info=fn() {
+      {
+        platform: "macos",
+        arch: "arm64",
+        hostname: "test",
+        locale: "en-US",
+        os_version: "15.0",
+        cpu_count: 4,
+      }
+    },
+  )
+  let bundle = {
+    ..@bundle.NativeCapBundle::memory(),
+    core,
+    kv_storage: Some(kv),
+    secret_store: Some(sec),
+    dialog: dlg,
+    file_panel: Some(panel),
+  }
+  let s = @CapSession.CapSession::new(bundle)
+  let seen : Array[String] = []
+  let unsub = s.subscribe("filePanel", fn(pl) { seen.push(pl.stringify()) })
+  assert_eq(
+    s.dispatch("files", "open", [Undef]),
+    Ok(Str("{\"opened\":true}")),
+  )
+  // Simulate CapsHermes frame begin order: poll_tasks() runs BEFORE pump_subscribers().
+  s.poll_tasks()
+  ignore(s.pump_subscribers())
+  assert_eq(seen, ["\"ready\""])
+  assert_eq(
+    s.dispatch("files", "readBytes", [Number(0.0), Number(0.0), Number(11.0)]),
+    Ok(ExternalBytes(b"shared-data")),
+  )
+  unsub()
+  s.close()
+
+  // NativeCapBundle::memory() falls back to DialogBackedFilePanel when file_panel is None.
+  let mem_dlg = @caps_desktop_io.MemoryDialogDriver::new()
+  mem_dlg.push_response(Cancelled)
+  let mem_bundle = { ..@bundle.NativeCapBundle::memory(), dialog: mem_dlg }
+  let ms = @CapSession.CapSession::new(mem_bundle)
+  assert_eq(ms.dispatch("files", "open", [Undef]), Ok(Str("{\"opened\":true}")))
+  assert_eq(ms.dispatch("files", "info", []), Ok(Str("cancelled")))
+  ms.close()
+}

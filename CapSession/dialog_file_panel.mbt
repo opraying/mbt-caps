@@ -461,5 +461,5 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_release(
 pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_has_pending(
   self,
 ) {
-  self.status == "pending" || !self.done_queue.is_empty()
+  !self.done_queue.is_empty()
 }

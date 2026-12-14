@@ -88,25 +88,21 @@ pub fn CoreCapHooks::from_drivers(
         pending_net,
         fn() { dirty_ref.val = true },
       )
-      match file_panel {
-        Some(fp) =>
+      match (file_panel, pending_file_cb.val) {
+        (Some(fp), Some(cb)) =>
           match fp.file_panel_poll_done() {
-            Some(st) =>
-              match pending_file_cb.val {
-                Some(cb) => {
-                  pending_file_cb.val = None
-                  if st == "cancelled" {
-                    cb(None)
-                  } else {
-                    cb(parse_first_picked_file(fp.file_panel_info()))
-                  }
-                  dirty_ref.val = true
-                }
-                None => ()
+            Some(st) => {
+              pending_file_cb.val = None
+              if st == "cancelled" {
+                cb(None)
+              } else {
+                cb(parse_first_picked_file(fp.file_panel_info()))
               }
+              dirty_ref.val = true
+            }
             None => ()
           }
-        None => ()
+        _ => ()
       }
     },
     has_pending: fn() {

@@ -181,9 +181,19 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
     @CapSession.io_slot,
     @CapSession.io_cap_mount(driver=self.net_io_driver()),
   )
+  let fp_driver : &@CapSession.FilePanelDriver = match
+    self.file_panel_driver() {
+    Some(d) => d
+    None =>
+      @CapSession.DialogBackedFilePanel::new(
+        self.dialog,
+        disk?=scope.fs_disk,
+        wake=scope.wake,
+      )
+  }
   session.mount(
     @CapSession.files_slot,
-    @CapSession.files_cap_mount(driver=self.file_panel_driver()),
+    @CapSession.files_cap_mount(driver=Some(fp_driver)),
   )
   session.mount(
     @CapSession.ecosystem_slot,

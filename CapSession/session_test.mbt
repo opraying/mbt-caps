@@ -1105,6 +1105,31 @@ test "CapSession::empty, CapSessionSource, and fine-grained KvStorageDriver/Secr
 }
 
 ///|
+///|
+priv struct PendingDialogDriver {
+  cb : Ref[
+    ((Result[@DesktopIo.DialogResult, @DesktopIo.DesktopIoError]) -> Unit)?,
+  ]
+}
+
+///|
+impl @DesktopIo.DialogDriver for PendingDialogDriver with fn show_dialog(
+  _self,
+  _spec,
+) {
+  @DesktopIo.DialogResult::Cancelled
+}
+
+///|
+impl @DesktopIo.DialogDriver for PendingDialogDriver with fn show_dialog_async(
+  self,
+  _spec,
+  on_complete,
+) {
+  self.cb.val = Some(on_complete)
+}
+
+///|
 test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFile into files capability" {
   let dlg = @DesktopIo.MemoryDialogDriver::new()
   dlg.push_response(Paths(["/sandbox/sample.txt"]))
@@ -1153,6 +1178,29 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
   assert_true(s.has_pending())
   ignore(s.pump_subscribers())
   assert_false(s.has_pending())
+  // A truly pending async dialog does not mark has_pending=true before callback settles.
+  let cb_slot : Ref[
+    ((Result[@DesktopIo.DialogResult, @DesktopIo.DesktopIoError]) -> Unit)?,
+  ] = {
+    val: None,
+  }
+  let wait_dlg = PendingDialogDriver::{ cb: cb_slot }
+  let wait_panel = @CapSession.DialogBackedFilePanel::new(wait_dlg)
+  assert_eq(
+    @CapSession.FilePanelDriver::file_panel_open(wait_panel, ""),
+    "{\"opened\":true}",
+  )
+  assert_false(@CapSession.FilePanelDriver::file_panel_has_pending(wait_panel))
+  match cb_slot.val {
+    Some(cb) => cb(Ok(@DesktopIo.DialogResult::Cancelled))
+    None => fail("expected deferred callback")
+  }
+  assert_true(@CapSession.FilePanelDriver::file_panel_has_pending(wait_panel))
+  assert_eq(
+    @CapSession.FilePanelDriver::file_panel_poll_done(wait_panel),
+    Some("cancelled"),
+  )
+  assert_false(@CapSession.FilePanelDriver::file_panel_has_pending(wait_panel))
   assert_eq(events, ["\"ready\""])
   match s.dispatch("files", "info", []) {
     Ok(Str(info)) =>
@@ -1206,5 +1254,20 @@ test "CapSession runtime hooks survive set_fallback_dimensions and defaults does
   assert_true(s.dispatch("defaults", "set", [Str("big"), Str(huge)]) is Ok(_))
   let big2 = String::make(3 * 1024 * 1024, 'b')
   assert_true(s.dispatch("origin", "set", [Str("k"), Str(big2)]) is Ok(_))
+  // origin namespace isolates "defaults:" keys from get/set/keys/clear.
+  assert_eq(s.dispatch("origin", "get", [Str("defaults:big")]), Ok(Null))
+  assert_true(
+    s.dispatch("origin", "set", [Str("defaults:hack"), Str("x")])
+    is Err({ code: BadArgs, .. }),
+  )
+  match s.dispatch("origin", "keys", []) {
+    Ok(Str(keys_json)) => assert_false(keys_json.contains("defaults:"))
+    _ => fail("expected origin.keys json")
+  }
+  assert_eq(s.dispatch("origin", "clear", []), Ok(Void))
+  match s.dispatch("defaults", "get", [Str("big")]) {
+    Ok(Str(v)) => assert_eq(v.length(), 3 * 1024 * 1024)
+    _ => fail("expected defaults:big preserved after origin.clear()")
+  }
   s.close()
 }

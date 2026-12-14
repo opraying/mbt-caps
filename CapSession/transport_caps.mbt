@@ -74,11 +74,6 @@ fn OriginCapHost::kv_remove(self : OriginCapHost, k : String) -> Unit {
 }
 
 ///|
-fn OriginCapHost::kv_clear(self : OriginCapHost) -> Unit {
-  self.kv_driver.kv_clear()
-}
-
-///|
 fn OriginCapHost::kv_keys(self : OriginCapHost) -> Array[String] {
   self.kv_driver.kv_keys()
 }
@@ -94,7 +89,11 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost] {
         h,
         args,
       ) {
-        match h.kv_get(@HostValue.arg_str(args, 0)) {
+        let k = @HostValue.arg_str(args, 0)
+        if k.has_prefix("defaults:") {
+          return Ok(Null)
+        }
+        match h.kv_get(k) {
           Some(v) => Ok(Str(v))
           None => Ok(Null)
         }
@@ -104,8 +103,11 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost] {
         args=[("key", Str), ("value", Str)],
         ret=Void,
         fn(h, args) {
-          match
-            h.kv_set(@HostValue.arg_str(args, 0), @HostValue.arg_str(args, 1)) {
+          let k = @HostValue.arg_str(args, 0)
+          if k.has_prefix("defaults:") {
+            return Err(@HostValue.HostError::bad_args("reserved key prefix: defaults:"))
+          }
+          match h.kv_set(k, @HostValue.arg_str(args, 1)) {
             Ok(_) => Ok(Void)
             Err(e) => Err(@HostValue.HostError::internal(e))
           }
@@ -115,15 +117,27 @@ pub fn origin_cap_table() -> @CapTable.CapTable[OriginCapHost] {
         h,
         args,
       ) {
-        h.kv_remove(@HostValue.arg_str(args, 0))
+        let k = @HostValue.arg_str(args, 0)
+        if !k.has_prefix("defaults:") {
+          h.kv_remove(k)
+        }
         Ok(Void)
       }),
       @CapTable.OpSpec::new("clear", ret=Void, fn(h, _args) {
-        h.kv_clear()
+        for k in h.kv_keys() {
+          if !k.has_prefix("defaults:") {
+            h.kv_remove(k)
+          }
+        }
         Ok(Void)
       }),
       @CapTable.OpSpec::new("keys", ret=Str, fn(h, _args) {
-        let arr = h.kv_keys().map(fn(k) { Json::string(k) })
+        let arr : Array[Json] = []
+        for k in h.kv_keys() {
+          if !k.has_prefix("defaults:") {
+            arr.push(Json::string(k))
+          }
+        }
         Ok(Str(Json::array(arr).stringify()))
       }),
       @CapTable.OpSpec::new("sub", args=[("channel", Str)], ret=Int, fn(
@@ -821,6 +835,12 @@ pub fn files_cap_mount(
         }
       }
       out
+    },
+    destroy=fn(h) {
+      match h.driver {
+        Some(t) => t.file_panel_release()
+        None => ()
+      }
     },
     on_reload=Keep,
     has_pending=fn(h) { h.has_pending() },
