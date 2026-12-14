@@ -462,10 +462,11 @@ pub(all) struct PickedFile {
   path : String?
   size : () -> Int64
   mime : String?
+  is_dir : Bool
   read_bytes : (Int64, Int32) -> Result[Bytes, DesktopIoError]
   write_bytes : (Int64, Bytes) -> Result[Int32, DesktopIoError]
 }
-pub fn PickedFile::from_bytes(name~ : String, path? : String, mime? : String, Bytes) -> Self
+pub fn PickedFile::from_bytes(name~ : String, path? : String, mime? : String, is_dir? : Bool, Bytes) -> Self
 
 pub struct RecentDocsHost(&RecentDocsDriver)
 pub fn RecentDocsHost::add_recent(Self, RecentDocumentEntry) -> Bool

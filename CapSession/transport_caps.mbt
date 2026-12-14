@@ -54,7 +54,7 @@ fn OriginCapHost::kv_set(
   }
   let all_keys = self.kv_keys()
   for ek in all_keys {
-    if ek == k {
+    if ek == k || ek.has_prefix("defaults:") {
       continue
     }
     if self.kv_get(ek) is Some(s) {
@@ -700,6 +700,14 @@ pub fn FilesCapHost::poll_done(self : FilesCapHost) -> String? {
 }
 
 ///|
+pub fn FilesCapHost::has_pending(self : FilesCapHost) -> Bool {
+  match self.driver {
+    Some(t) => t.file_panel_has_pending()
+    None => false
+  }
+}
+
+///|
 /// Capability contract of `files` (file panels + `filePanel` raw completion event).
 pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
   @CapTable.CapTable::new(
@@ -778,7 +786,13 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
           Ok(Int(n))
         },
       ),
-      @CapTable.OpSpec::new("release", ret=Void, fn(_h, _args) { Ok(Void) }),
+      @CapTable.OpSpec::new("release", ret=Void, fn(h, _args) {
+        match h.driver {
+          Some(t) => t.file_panel_release()
+          None => ()
+        }
+        Ok(Void)
+      }),
     ],
     events=[
       @CapTable.EventSpec::new(
@@ -809,6 +823,7 @@ pub fn files_cap_mount(
       out
     },
     on_reload=Keep,
+    has_pending=fn(h) { h.has_pending() },
     eager=true,
   )
 }

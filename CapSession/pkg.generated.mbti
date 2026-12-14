@@ -185,10 +185,12 @@ pub fn CapSession::wake(Self) -> Unit
 pub struct DialogBackedFilePanel {
   // private fields
 }
+pub fn DialogBackedFilePanel::file_panel_has_pending(Self) -> Bool
 pub fn DialogBackedFilePanel::file_panel_info(Self) -> String
 pub fn DialogBackedFilePanel::file_panel_open(Self, String) -> String
 pub fn DialogBackedFilePanel::file_panel_poll_done(Self) -> String?
 pub fn DialogBackedFilePanel::file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
+pub fn DialogBackedFilePanel::file_panel_release(Self) -> Unit
 pub fn DialogBackedFilePanel::file_panel_save(Self, String) -> String
 pub fn DialogBackedFilePanel::file_panel_write(Self, Int32, Int32, Bytes) -> Int32
 pub fn DialogBackedFilePanel::new(&@DesktopIo.DialogDriver, disk? : @Fs.FsDiskOps, open_picked? : (String, Bool) -> Result[@DesktopIo.PickedFile, String], wake? : () -> Unit) -> Self
@@ -219,6 +221,7 @@ pub impl CapSessionSource for EmptyCapSource
 pub struct FilesCapHost {
   // private fields
 }
+pub fn FilesCapHost::has_pending(Self) -> Bool
 pub fn FilesCapHost::new(driver? : &FilePanelDriver?, transport? : &CoreCapTransport?) -> Self
 pub fn FilesCapHost::poll_done(Self) -> String?
 
@@ -359,6 +362,8 @@ pub(open) trait FilePanelDriver {
   fn file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
   fn file_panel_write(Self, Int32, Int32, Bytes) -> Int32
   fn file_panel_poll_done(Self) -> String?
+  fn file_panel_release(Self) -> Unit = _
+  fn file_panel_has_pending(Self) -> Bool = _
 }
 
 pub(open) trait KvStorageDriver {

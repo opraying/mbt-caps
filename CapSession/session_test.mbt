@@ -1117,6 +1117,12 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
     path="/sandbox/sample.txt",
     b"hello-panel",
   )
+  files["/sandbox/dir"] = @DesktopIo.PickedFile::from_bytes(
+    name="dir",
+    path="/sandbox/dir",
+    is_dir=true,
+    b"",
+  )
   files["/sandbox/out.txt"] = @DesktopIo.PickedFile::from_bytes(
     name="out.txt",
     path="/sandbox/out.txt",
@@ -1144,14 +1150,17 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
     Ok(Str("{\"opened\":true}")),
   )
   assert_eq(wakes.val, 1)
+  assert_true(s.has_pending())
   ignore(s.pump_subscribers())
+  assert_false(s.has_pending())
   assert_eq(events, ["\"ready\""])
   match s.dispatch("files", "info", []) {
     Ok(Str(info)) =>
       assert_true(
         info.contains("\"name\":\"sample.txt\"") &&
         info.contains("\"path\":\"/sandbox/sample.txt\"") &&
-        info.contains("\"size\":11"),
+        info.contains("\"size\":11") &&
+        info.contains("\"directory\":false"),
       )
     _ => fail("expected files.info json")
   }
@@ -1159,6 +1168,8 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
     s.dispatch("files", "readBytes", [Number(0.0), Number(6.0), Number(5.0)]),
     Ok(ExternalBytes(b"panel")),
   )
+  assert_eq(s.dispatch("files", "release", []), Ok(Void))
+  assert_eq(s.dispatch("files", "info", []), Ok(Str("empty")))
   assert_eq(
     s.dispatch("files", "save", [Str("{\"defaultName\":\"out.txt\"}")]),
     Ok(Str("{\"opened\":true}")),
@@ -1176,5 +1187,24 @@ test "DialogBackedFilePanel bridges DialogDriver::show_dialog_async and PickedFi
   ignore(s.pump_subscribers())
   assert_eq(events, ["\"ready\"", "\"ready\"", "\"cancelled\""])
   unsub()
+  s.close()
+}
+
+///|
+test "CapSession runtime hooks survive set_fallback_dimensions and defaults does not eat origin quota" {
+  let s = @CapSession.CapSession::memory()
+  let epoch = s.attach_runtime_hooks(
+    app_id=Some("guest.id"),
+    cpu_count=Some(fn() { 8 }),
+    fallback_dimensions=Some(fn() { (800.0, 600.0, 2.0) }),
+  )
+  s.set_fallback_dimensions(Some(fn() { (1024.0, 768.0, 2.0) }))
+  assert_true(s.detach_runtime_hooks(epoch))
+  assert_eq(s.effective_app_id(), "test.app")
+
+  let huge = String::make(3 * 1024 * 1024, 'a')
+  assert_true(s.dispatch("defaults", "set", [Str("big"), Str(huge)]) is Ok(_))
+  let big2 = String::make(3 * 1024 * 1024, 'b')
+  assert_true(s.dispatch("origin", "set", [Str("k"), Str(big2)]) is Ok(_))
   s.close()
 }

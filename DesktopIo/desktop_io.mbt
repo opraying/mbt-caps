@@ -161,6 +161,7 @@ pub(all) struct PickedFile {
   path : String?
   size : () -> Int64
   mime : String?
+  is_dir : Bool
   read_bytes : (Int64, Int32) -> Result[Bytes, DesktopIoError]
   write_bytes : (Int64, Bytes) -> Result[Int32, DesktopIoError]
 }
@@ -171,6 +172,7 @@ pub fn PickedFile::from_bytes(
   name~ : String,
   path? : String,
   mime? : String,
+  is_dir~ : Bool = false,
   data : Bytes,
 ) -> PickedFile {
   let max_bytes = 16 * 1024 * 1024
@@ -183,6 +185,7 @@ pub fn PickedFile::from_bytes(
     path,
     size: fn() { buf.length().to_int64() },
     mime,
+    is_dir,
     read_bytes: fn(offset, max) {
       if offset < 0L || max < 0 {
         return Err(
@@ -215,6 +218,9 @@ pub fn PickedFile::from_bytes(
             "PickedFile::write_bytes: write exceeds 16 MiB limit",
           ),
         )
+      }
+      if offset == 0L {
+        buf.clear()
       }
       let needed = start + chunk.length()
       while buf.length() < needed {

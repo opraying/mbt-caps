@@ -110,7 +110,15 @@ pub fn CoreCapHooks::from_drivers(
       }
     },
     has_pending: fn() {
-      net_io.has_pending_io() || pending_net.length() > 0 || dirty_ref.val
+      let fp_pending = match file_panel {
+        Some(fp) => fp.file_panel_has_pending()
+        None => false
+      }
+      net_io.has_pending_io() ||
+      pending_net.length() > 0 ||
+      pending_file_cb.val is Some(_) ||
+      fp_pending ||
+      dirty_ref.val
     },
     env_var: fn(name) { @env.get_env_var(name) },
     sandbox_backend: fn(root_dir) {

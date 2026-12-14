@@ -158,6 +158,18 @@ pub(open) trait FilePanelDriver {
   fn file_panel_read_bytes(Self, Int32, Int32, Int32) -> Bytes
   fn file_panel_write(Self, Int32, Int32, Bytes) -> Int32
   fn file_panel_poll_done(Self) -> String?
+  fn file_panel_release(Self) -> Unit = _
+  fn file_panel_has_pending(Self) -> Bool = _
+}
+
+///|
+impl FilePanelDriver with fn file_panel_release(_self) {
+  ()
+}
+
+///|
+impl FilePanelDriver with fn file_panel_has_pending(_self) {
+  false
 }
 
 ///|

@@ -144,6 +144,10 @@ fn disk_picked_file(
       }
     },
     mime: None,
+    is_dir: match (ops.stat)(path) {
+      Some((d, _, _)) => d
+      None => false
+    },
     read_bytes: fn(offset, max) {
       if offset < 0L || max < 0 {
         return Err(
@@ -331,6 +335,8 @@ pub extend DialogBackedFilePanel with FilePanelDriver::{
   file_panel_read_bytes,
   file_panel_write,
   file_panel_poll_done,
+  file_panel_release,
+  file_panel_has_pending,
 }
 
 ///|
@@ -393,7 +399,7 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_info(
       None => Json::null()
     }
     m["size"] = Json::number((pf.size)().to_double())
-    m["directory"] = Json::boolean(false)
+    m["directory"] = Json::boolean(pf.is_dir)
     m["downloading"] = Json::boolean(false)
     items.push(Json::object(m))
   }
@@ -441,4 +447,19 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_poll_done(
   } else {
     Some(self.done_queue.remove(0))
   }
+}
+
+///|
+pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_release(
+  self,
+) {
+  self.picked = []
+  self.status = "empty"
+}
+
+///|
+pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_has_pending(
+  self,
+) {
+  self.status == "pending" || !self.done_queue.is_empty()
 }

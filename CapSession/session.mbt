@@ -1139,7 +1139,6 @@ pub fn CapSession::set_fallback_dimensions(
   self : CapSession,
   f : (() -> (Double, Double, Double))?,
 ) -> Unit {
-  self.runtime_hook_epoch += 1
   self.fallback_dimensions = f
 }
 
@@ -1149,7 +1148,6 @@ pub fn CapSession::set_runtime_app_id(
   self : CapSession,
   app_id : String?,
 ) -> Unit {
-  self.runtime_hook_epoch += 1
   self.runtime_app_id = app_id
 }
 
@@ -1159,7 +1157,6 @@ pub fn CapSession::set_runtime_cpu_count(
   self : CapSession,
   f : (() -> Int32)?,
 ) -> Unit {
-  self.runtime_hook_epoch += 1
   self.runtime_cpu_count = f
 }
 

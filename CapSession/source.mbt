@@ -38,6 +38,7 @@ pub impl CapSessionSource for EmptyCapSource with fn has_pending(_self) {
 ///|
 /// Self-contained in-memory `CapSessionSource` mounting the standard 23
 /// namespaces without depending on `@CapBundle.NativeCapBundle`.
+/// Note: `ecosystem` starts empty and `audio` mounts without a permission driver.
 pub struct MemoryCapSource {
   priv platform : String
 }
@@ -87,11 +88,10 @@ pub impl CapSessionSource for MemoryCapSource with fn mount_into(
     ),
   )
   session.mount(intl_slot, @Intl.intl_cap_mount())
+  let dialog_driver = @DesktopIo.MemoryDialogDriver::new()
   session.mount(
     dialog_slot,
-    @DesktopIo.dialog_cap_mount(
-      driver=Some(@DesktopIo.MemoryDialogDriver::new()),
-    ),
+    @DesktopIo.dialog_cap_mount(driver=Some(dialog_driver)),
   )
   session.mount(
     notifications_slot,
@@ -180,7 +180,14 @@ pub impl CapSessionSource for MemoryCapSource with fn mount_into(
   )
   session.mount(net_slot, net_cap_mount())
   session.mount(io_slot, io_cap_mount())
-  session.mount(files_slot, files_cap_mount())
+  session.mount(
+    files_slot,
+    files_cap_mount(
+      driver=Some(
+        DialogBackedFilePanel::new(dialog_driver, disk?=session.scope().fs_disk),
+      ),
+    ),
+  )
   session.mount(ecosystem_slot, ecosystem_cap_mount())
 }
 
