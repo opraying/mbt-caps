@@ -22,6 +22,11 @@ pub struct AnyCapDef {
 }
 pub fn AnyCapDef::instantiate(Self) -> AnyMountedCap
 
+pub struct AnyExtension {
+  name : String
+  // private fields
+}
+
 pub struct AnyMountedCap {
   schema : CapSchema
   ns : String
@@ -115,6 +120,27 @@ pub fn[H] CapSlot::new(String) -> Self[H]
 pub fn[H] CapSlot::ns(Self[H]) -> String
 pub fn[H] CapSlot::pack(Self[H], H) -> CapDyn
 pub fn[H] CapSlot::unpack(Self[H], CapDyn) -> H?
+
+pub struct ExtensionBag {
+  // private fields
+}
+pub fn[T] ExtensionBag::add(Self, ExtensionTag[T], T) -> Unit
+pub fn ExtensionBag::copy(Self) -> Self
+pub fn[T] ExtensionBag::get_all(Self, ExtensionTag[T]) -> Array[T]
+pub fn ExtensionBag::is_empty(Self) -> Bool
+pub fn ExtensionBag::length(Self) -> Int32
+pub fn ExtensionBag::merge(Self, Self) -> Unit
+pub fn ExtensionBag::new() -> Self
+
+pub struct ExtensionTag[T] {
+  name : String
+  // private fields
+}
+pub fn[T] ExtensionTag::id(Self[T]) -> Int32
+pub fn[T] ExtensionTag::name(Self[T]) -> String
+pub fn[T] ExtensionTag::new(String) -> Self[T]
+pub fn[T] ExtensionTag::pack(Self[T], T) -> AnyExtension
+pub fn[T] ExtensionTag::unpack(Self[T], AnyExtension) -> T?
 
 pub struct MountedCap[H] {
   mount : CapMount[H]

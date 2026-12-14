@@ -561,8 +561,16 @@ pub fn SessionFsHost::read_chunk(
       }
       if ops.read_at is Some(read_at_fn) {
         return match read_at_fn(dp, offset, max) {
-          Ok((slice, total)) =>
-            Ok((slice, total, offset + slice.length().to_int64() >= total))
+          Ok((raw_slice, total)) => {
+            let slice = if raw_slice.length() > max {
+              raw_slice[:max].to_owned()
+            } else {
+              raw_slice
+            }
+            let eof = offset >= total ||
+              slice.length().to_int64() >= total - offset
+            Ok((slice, total, eof))
+          }
           Err(e) => Err(e)
         }
       }

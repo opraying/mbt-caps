@@ -129,8 +129,10 @@ pub fn EcosystemCapHost::dispatch(
 ///|
 pub fn EcosystemCapHost::services_json(self : EcosystemCapHost) -> String {
   let seen : Map[String, Bool] = Map([])
-  for name in self.fallback_names {
-    seen[name] = true
+  if self.fallback is Some(_) {
+    for name in self.fallback_names {
+      seen[name] = true
+    }
   }
   for name in self.registry.service_names() {
     seen[name] = true

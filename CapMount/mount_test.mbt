@@ -178,3 +178,41 @@ test "CapMount::def exposes stateless CapSchema without calling make_host and sp
   assert_eq(inst1.host(slot).unwrap().val, 2)
   assert_eq(inst2.host(slot).unwrap().val, 1)
 }
+
+///|
+test "CapSchema::to_mbt_js_facade threads output_arg and ExtensionBag isolates typed tags" {
+  let table : @CapTable.CapTable[Unit] = @CapTable.CapTable::new("bag.facade", [
+    @CapTable.OpSpec::new(
+      "fill",
+      args=[("offset", Opt(Int53)), ("dest", Bytes)],
+      ret=Int,
+      output_arg=1,
+      fn(_, _) { Ok(Int(0)) },
+    ),
+  ])
+  let def = @CapMount.CapMount::new(table, make_host=fn() { () }).def()
+  let facade = def.schema.to_mbt_js_facade(zero_copy_input_bytes=false)
+  assert_true(facade.contains("dest : FixedArray[Byte]"))
+  assert_true(facade.contains("h[\"fill\"](__p0_ok ? __p0_v : undefined, __p1)"))
+  assert_false(facade.contains("new Uint8Array(__p1)"))
+
+  let tag_str : @CapMount.ExtensionTag[String] = @CapMount.ExtensionTag::new(
+    "views",
+  )
+  let tag_num : @CapMount.ExtensionTag[Int32] = @CapMount.ExtensionTag::new(
+    "ports",
+  )
+  let bag1 = @CapMount.ExtensionBag::new()
+  assert_true(bag1.is_empty())
+  bag1.add(tag_str, "chart")
+  bag1.add(tag_num, 42)
+  let bag2 = @CapMount.ExtensionBag::new()
+  bag2.add(tag_str, "video")
+  let merged = bag1.copy()
+  merged.merge(bag2)
+  assert_eq(merged.length(), 3)
+  assert_eq(bag1.get_all(tag_str), ["chart"])
+  assert_eq(bag1.get_all(tag_num), [42])
+  assert_eq(merged.get_all(tag_str), ["chart", "video"])
+  assert_eq(merged.get_all(tag_num), [42])
+}

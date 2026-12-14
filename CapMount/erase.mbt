@@ -341,6 +341,7 @@ pub fn CapSchema::to_mbt_js_facade(
     self.events,
     zero_copy_input_bytes~,
     variadic_tails~,
+    output_args=self.op_outputs(),
   )
 }
 

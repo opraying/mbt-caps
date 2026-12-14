@@ -129,3 +129,34 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
   (erased.close)()
   inst.close()
 }
+
+///|
+test "SessionFsHost::read_chunk clamps oversized read_at slices and computes overflow-free eof" {
+  let ops = @sandbox.FsDiskOps::new(
+    ensure_dir=fn(_) { true },
+    read_all=fn(_) { Ok(b"") },
+    read_at=Some(fn(_dp, _offset, _max) {
+      Ok((b"0123456789abcdef", 9223372036854775807L))
+    }),
+    write_all=fn(_, _) { Ok(()) },
+    stat=fn(_) { Some((false, 9223372036854775807L, 0L)) },
+    remove=fn(_, _) { Ok(()) },
+    rename=fn(_, _) { Ok(()) },
+  )
+  let host = @sandbox.SessionFsHost::new(None, Some("/sandbox"), Some(ops))
+  match host.read_chunk("big.bin", 9223372036854775800L, 4) {
+    Ok((slice, total, eof)) => {
+      assert_eq(slice, b"0123")
+      assert_eq(total, 9223372036854775807L)
+      assert_false(eof)
+    }
+    Err(e) => fail("unexpected read_chunk error: \{e}")
+  }
+  match host.read_chunk("big.bin", 9223372036854775804L, 4) {
+    Ok((slice, _total, eof)) => {
+      assert_eq(slice, b"0123")
+      assert_true(eof)
+    }
+    Err(e) => fail("unexpected eof read_chunk error: \{e}")
+  }
+}

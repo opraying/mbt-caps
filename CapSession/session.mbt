@@ -755,6 +755,19 @@ pub fn CapSession::dispatch_ordinal(
   ord : Int32,
   args : Array[@HostValue.HostArg],
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  self.dispatch_ordinal_with_output(ns, ord, args, None)
+}
+
+///|
+/// O(1) ordinal-indexed dispatch with an optional scoped `OutputBuffer`,
+/// preserving `poll_op` coordination with channel backlogs.
+pub fn CapSession::dispatch_ordinal_with_output(
+  self : CapSession,
+  ns : String,
+  ord : Int32,
+  args : Array[@HostValue.HostArg],
+  output : @CapTable.OutputBuffer?,
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
   if self.closed {
     return Err(@HostValue.HostError::closed("CapSession is closed"))
   }
@@ -766,7 +779,7 @@ pub fn CapSession::dispatch_ordinal(
       return Ok(ret)
     }
   }
-  (cap.dispatch_ordinal)(ord, args)
+  (cap.dispatch_ordinal_with_output)(ord, args, output)
 }
 
 ///|

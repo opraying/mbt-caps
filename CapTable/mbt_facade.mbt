@@ -214,6 +214,7 @@ pub fn render_mbt_js_facade(
   events : Array[EventSpec],
   zero_copy_input_bytes~ : Bool = false,
   variadic_tails~ : Array[TypeDesc?] = [],
+  output_args~ : Array[Int32] = [],
 ) -> String {
   let prefix = mbt_ns_prefix(ns)
   let ns_json = Json::string(ns).stringify()
@@ -233,6 +234,11 @@ pub fn render_mbt_js_facade(
     } else {
       None
     }
+    let out_arg = if op_idx < output_args.length() {
+      output_args[op_idx]
+    } else {
+      -1
+    }
     let fn_name = unique_ident("\{prefix}_\{mbt_snake_case(op_name)}", used_fns)
     let op_json = Json::string(op_name).stringify()
     let err_lit = Json::string("capability not mounted: \{ns}.\{op_name}").stringify()
@@ -248,10 +254,18 @@ pub fn render_mbt_js_facade(
       for i, a in args {
         let (_, arg_ty) = unwrap_opt_type(a.1, types)
         let pname = unique_ident(mbt_safe_ident(a.0), used_params)
-        sig_params.push("\{pname} : \{mbt_nonopt_type(arg_ty)}")
+        let is_output = i == out_arg
+        let mty = if is_output {
+          "FixedArray[Byte]"
+        } else {
+          mbt_nonopt_type(arg_ty)
+        }
+        sig_params.push("\{pname} : \{mty}")
         let jp = "__p\{i}"
         js_params.push(jp)
-        if arg_ty is Bytes || arg_ty is BytesOrStr {
+        if is_output {
+          call_args.push(jp)
+        } else if arg_ty is Bytes || arg_ty is BytesOrStr {
           call_args.push(
             if zero_copy_input_bytes {
               jp
@@ -325,9 +339,18 @@ pub fn render_mbt_js_facade(
       for i, a in args {
         let (is_opt, inner_ty) = unwrap_opt_type(a.1, types)
         let pname = unique_ident(mbt_safe_ident(a.0), used_params)
-        let mty = mbt_nonopt_type(inner_ty)
+        let is_output = i == out_arg
+        let mty = if is_output {
+          "FixedArray[Byte]"
+        } else {
+          mbt_nonopt_type(inner_ty)
+        }
         if is_opt {
-          let def_expr = mbt_default_expr(inner_ty)
+          let def_expr = if is_output {
+            "FixedArray::make(0, b'\\x00')"
+          } else {
+            mbt_default_expr(inner_ty)
+          }
           pub_params.push("\{pname} : \{mty}?")
           ffi_params.push("__has_p\{i} : Bool")
           ffi_params.push("__val_p\{i} : \{mty}")
@@ -335,7 +358,9 @@ pub fn render_mbt_js_facade(
           let jp_v = "__p\{i}_v"
           js_params.push(jp_ok)
           js_params.push(jp_v)
-          if inner_ty is Bytes || inner_ty is BytesOrStr {
+          if is_output {
+            call_args.push("\{jp_ok} ? \{jp_v} : undefined")
+          } else if inner_ty is Bytes || inner_ty is BytesOrStr {
             call_args.push(
               if zero_copy_input_bytes {
                 "\{jp_ok} ? \{jp_v} : undefined"
@@ -353,7 +378,9 @@ pub fn render_mbt_js_facade(
           ffi_params.push("__val_p\{i} : \{mty}")
           let jp = "__p\{i}"
           js_params.push(jp)
-          if inner_ty is Bytes || inner_ty is BytesOrStr {
+          if is_output {
+            call_args.push(jp)
+          } else if inner_ty is Bytes || inner_ty is BytesOrStr {
             call_args.push(
               if zero_copy_input_bytes {
                 jp
@@ -532,6 +559,7 @@ pub fn[H] CapTable::to_mbt_js_facade(
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
   let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
+  let output_args = self.ops.map(fn(op) { op.output_arg })
   render_mbt_js_facade(
     self.ns,
     self.doc,
@@ -540,5 +568,6 @@ pub fn[H] CapTable::to_mbt_js_facade(
     self.events,
     zero_copy_input_bytes~,
     variadic_tails~,
+    output_args~,
   )
 }

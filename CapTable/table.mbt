@@ -61,10 +61,19 @@ pub fn[H] OpSpec::new(
     @HostValue.HostError,
   ],
 ) -> OpSpec[H] {
-  if output_arg >= 0 && output_arg >= args.length() {
+  if output_arg < -1 || output_arg >= args.length() {
     abort(
       "OpSpec::new(\{name}): output_arg \{output_arg} out of range for \{args.length()} args",
     )
+  }
+  if output_arg >= 0 {
+    match args[output_arg].1 {
+      Bytes | Opt(Bytes) => ()
+      _ =>
+        abort(
+          "OpSpec::new(\{name}): output_arg \{output_arg} must have type Bytes or Opt(Bytes)",
+        )
+    }
   }
   { name, args, variadic_tail, ret, doc, hidden, output_arg, handler, }
 }

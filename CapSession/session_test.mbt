@@ -989,3 +989,49 @@ test "CapSession mounts origin, defaults, secrets, net, io, files, and ecosystem
   let _ = s.host(@CapSession.ecosystem_slot).unwrap()
   s.close()
 }
+
+///|
+test "CapSession::dispatch_ordinal_with_output and EcosystemCapHost::services_json honor fallback guard" {
+  let s = @CapSession.CapSession::memory()
+  assert_eq(
+    s.dispatch("fs", "write", [Str("ord.txt"), Str("hello-ord")]),
+    Ok(Int(0)),
+  )
+  let fs_cap = s.mount_by_ns("fs").unwrap()
+  let ord = fs_cap.ops.search_by(fn(op) { op.name == "readInto" }).unwrap()
+  let dest = FixedArray::make(5, b'\x00')
+  let out_buf : @CapTable.OutputBuffer = {
+    byte_length: fn() { Ok(dest.length()) },
+    write: fn(data) {
+      if data.length() > dest.length() {
+        return Err("overflow")
+      }
+      for i = 0; i < data.length(); i = i + 1 {
+        dest[i] = data[i]
+      }
+      Ok(data.length())
+    },
+  }
+  assert_eq(
+    s.dispatch_ordinal_with_output(
+      "fs",
+      ord,
+      [Str("ord.txt"), Number(0.0), Undef],
+      Some(out_buf),
+    ),
+    Ok(Str("{\"n\":5,\"size\":9,\"eof\":false}")),
+  )
+  assert_eq(Bytes::from_array(dest), b"hello")
+  s.close()
+  assert_true(
+    s.dispatch_ordinal_with_output("fs", ord, [Str("ord.txt"), Number(0.0), Undef], None)
+    is Err({ code: Closed, .. }),
+  )
+
+  let eco_no_fb = @CapSession.EcosystemCapHost::new(fallback=None, fallback_names=[
+    "phantom",
+  ])
+  assert_eq(eco_no_fb.services_json(), "[]")
+  eco_no_fb.registry.register("real", fn(_, _) { "{\"ok\":true}" })
+  assert_eq(eco_no_fb.services_json(), "[\"real\"]")
+}

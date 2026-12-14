@@ -123,6 +123,7 @@ pub fn CapSession::bundle(Self) -> @CapBundle.NativeCapBundle
 pub fn CapSession::close(Self) -> Unit
 pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::dispatch_ordinal(Self, String, Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::dispatch_ordinal_with_output(Self, String, Int32, Array[@HostValue.HostArg], @CapTable.OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::has_bare_event_channel(Self, String) -> String?
 pub fn CapSession::has_ns_subscribers(Self, String, String) -> Bool
 pub fn CapSession::has_pending(Self) -> Bool

@@ -680,3 +680,66 @@ test "CapTable caches validated Json parse and scopes OutputBuffer across dispat
     is Err({ code: BadArgs, .. }),
   )
 }
+
+///|
+test "render_mbt_js_facade emits mutable FixedArray[Byte] pass-through for output_arg" {
+  let t : @CapTable.CapTable[Unit] = @CapTable.CapTable::new("out.facade", [
+    @CapTable.OpSpec::new(
+      "readIntoDirect",
+      args=[("input", Bytes), ("dest", Bytes)],
+      ret=Int,
+      output_arg=1,
+      fn(_, _args) { Ok(Int(0)) },
+    ),
+    @CapTable.OpSpec::new(
+      "readIntoOpt",
+      args=[("offset", Opt(Int53)), ("input", Bytes), ("dest", Bytes)],
+      ret=Opt(Str),
+      output_arg=2,
+      fn(_, _args) { Ok(Str("{}")) },
+    ),
+    @CapTable.OpSpec::new(
+      "readIntoOptBuf",
+      args=[("dest", Opt(Bytes))],
+      ret=Int,
+      output_arg=0,
+      fn(_, _args) { Ok(Int(0)) },
+    ),
+  ])
+  let facade = t.to_mbt_js_facade(zero_copy_input_bytes=false)
+  assert_true(
+    facade.contains(
+      "pub extern \"js\" fn out__facade_read_into_direct(input : Bytes, dest : FixedArray[Byte]) -> Int32",
+    ),
+  )
+  assert_true(
+    facade.contains("h[\"readIntoDirect\"](new Uint8Array(__p0), __p1)"),
+  )
+  assert_false(
+    facade.contains(
+      "h[\"readIntoDirect\"](new Uint8Array(__p0), new Uint8Array(__p1))",
+    ),
+  )
+  assert_true(
+    facade.contains(
+      "pub fn out__facade_read_into_opt(offset : Double?, input : Bytes, dest : FixedArray[Byte]) -> String?",
+    ),
+  )
+  assert_true(
+    facade.contains(
+      "h[\"readIntoOpt\"](__p0_ok ? __p0_v : undefined, new Uint8Array(__p1), __p2)",
+    ),
+  )
+  assert_false(facade.contains("new Uint8Array(__p2)"))
+  assert_true(
+    facade.contains(
+      "pub fn out__facade_read_into_opt_buf(dest : FixedArray[Byte]?) -> Int32",
+    ),
+  )
+  assert_true(
+    facade.contains(
+      "h[\"readIntoOptBuf\"](__p0_ok ? __p0_v : undefined)",
+    ),
+  )
+  assert_false(facade.contains("new Uint8Array(__p0_v)"))
+}
