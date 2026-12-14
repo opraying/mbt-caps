@@ -55,8 +55,8 @@ pub fn[H] AnyMountedCap::host(Self, CapSlot[H]) -> H?
 pub fn AnyMountedCap::op_names(Self) -> Array[String]
 pub fn AnyMountedCap::op_outputs(Self) -> Array[Int32]
 pub fn AnyMountedCap::to_dts(Self) -> String
-pub fn AnyMountedCap::to_mbt_js_facade(Self, zero_copy_input_bytes? : Bool) -> String
-pub fn AnyMountedCap::to_mbt_native_facade(Self) -> String
+pub fn AnyMountedCap::to_mbt_js_facade(Self, zero_copy_input_bytes? : Bool, ns_prefix? : String) -> String
+pub fn AnyMountedCap::to_mbt_native_facade(Self, ns_prefix? : String) -> String
 
 pub struct CapDyn {
   // private fields
@@ -110,8 +110,8 @@ pub fn CapSchema::event(Self, String) -> @CapTable.EventSpec?
 pub fn CapSchema::op_names(Self) -> Array[String]
 pub fn CapSchema::op_outputs(Self) -> Array[Int32]
 pub fn CapSchema::to_dts(Self) -> String
-pub fn CapSchema::to_mbt_js_facade(Self, zero_copy_input_bytes? : Bool) -> String
-pub fn CapSchema::to_mbt_native_facade(Self) -> String
+pub fn CapSchema::to_mbt_js_facade(Self, zero_copy_input_bytes? : Bool, ns_prefix? : String) -> String
+pub fn CapSchema::to_mbt_native_facade(Self, ns_prefix? : String) -> String
 
 pub struct CapSlot[H] {
   ns : String

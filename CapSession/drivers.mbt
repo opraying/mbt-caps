@@ -156,6 +156,9 @@ pub(open) trait FilePanelDriver {
   fn file_panel_save(Self, String) -> String
   fn file_panel_info(Self) -> String
   fn file_panel_read_bytes(Self, Int32, Int64, Int32) -> Bytes
+  /// Write `data` to picked file `index` at byte `offset`:
+  /// - `offset == 0L` replaces/truncates the file with `data`;
+  /// - `offset > 0L` patches/overwrites in-place starting at `offset`, preserving surrounding bytes.
   fn file_panel_write(Self, Int32, Int64, Bytes) -> Int32
   fn file_panel_poll_done(Self) -> String?
   fn file_panel_release(Self) -> Unit = _

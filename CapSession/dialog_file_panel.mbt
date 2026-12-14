@@ -415,6 +415,9 @@ pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_read_bytes
 }
 
 ///|
+/// Write `data` to picked file `index` at byte `offset`:
+/// - `offset == 0L` replaces/truncates the file with `data`;
+/// - `offset > 0L` patches/overwrites in-place starting at `offset` (zero-padding gaps if needed).
 pub impl FilePanelDriver for DialogBackedFilePanel with fn file_panel_write(
   self,
   index,

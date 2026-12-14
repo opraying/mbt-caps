@@ -230,6 +230,44 @@ pub fn SessionScope::prefix(self : SessionScope) -> String {
 }
 
 ///|
+/// Create a child `SessionScope` inheriting parent `allowed_caps` without
+/// ever escalating permissions: if `allowed_caps` is `Some(req)` and the parent
+/// is restricted (`Some(parent)`), takes their intersection; if `allowed_caps`
+/// is `None`, inherits a clone of `self.allowed_caps`.
+pub fn SessionScope::child(
+  self : SessionScope,
+  session_id? : String,
+  allowed_caps~ : Array[String]? = None,
+) -> SessionScope {
+  let effective_allowed : Array[String]? = match
+    (self.allowed_caps, allowed_caps) {
+    (None, None) => None
+    (None, Some(req)) => Some(req.copy())
+    (Some(parent), None) => Some(parent.copy())
+    (Some(parent), Some(req)) => {
+      let out : Array[String] = []
+      for c in req {
+        if parent.contains(c) && !out.contains(c) {
+          out.push(c)
+        }
+      }
+      Some(out)
+    }
+  }
+  SessionScope::new(
+    session_id?,
+    app_id=self.app_id,
+    data_dir?=self.data_dir,
+    fs_root?=self.fs_root,
+    fs_disk?=self.fs_disk,
+    primary_window?=self.primary_window,
+    wake=self.wake,
+    monotonic_nanos=self.monotonic_nanos,
+    allowed_caps=effective_allowed,
+  )
+}
+
+///|
 priv struct ReloadStashItem {
   ns : String
   channel : String
@@ -260,6 +298,7 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 /// channel backlogs/subscriptions, reload state, and deterministic teardown.
 pub struct CapSession {
   priv scope : SessionScope
+  priv priv_allowed_caps : Array[String]?
   priv mut runtime_hook_epoch : Int32
   priv mut runtime_app_id : String?
   priv mut runtime_cpu_count : (() -> Int32)?
@@ -290,12 +329,18 @@ pub fn[S : CapSessionSource] CapSession::new(
   scope? : SessionScope,
   mount_defaults~ : Bool = true,
 ) -> CapSession {
-  let session_scope = match scope {
+  let raw_scope = match scope {
     Some(s) => s
     None => SessionScope::new()
   }
+  let priv_allowed_caps = raw_scope.allowed_caps.map(fn(xs) { xs.copy() })
+  let session_scope : SessionScope = {
+    ..raw_scope,
+    allowed_caps: priv_allowed_caps.map(fn(xs) { xs.copy() }),
+  }
   let self : CapSession = {
     scope: session_scope,
+    priv_allowed_caps,
     runtime_hook_epoch: 0,
     runtime_app_id: None,
     runtime_cpu_count: None,
@@ -429,7 +474,7 @@ pub fn[H] CapSession::try_mount(
 ///|
 /// Whether capability namespace `ns` is permitted by `scope.allowed_caps`.
 pub fn CapSession::is_cap_allowed(self : CapSession, ns : String) -> Bool {
-  match self.scope.allowed_caps {
+  match self.priv_allowed_caps {
     Some(allowlist) => allowlist.contains(ns)
     None => true
   }
@@ -635,6 +680,13 @@ pub fn CapSession::dispatch(
   if self.closed {
     return Err(@HostValue.HostError::closed("CapSession is closed"))
   }
+  if !self.is_cap_allowed(ns) {
+    return Err(
+      @HostValue.HostError::denied(
+        "capability not allowed by session scope: \{ns}",
+      ),
+    )
+  }
   guard self.mounts_by_ns.get(ns) is Some(cap) else {
     return Err(@HostValue.HostError::unsupported_op("\{ns}.\{op}"))
   }
@@ -642,6 +694,38 @@ pub fn CapSession::dispatch(
     return Ok(ret)
   }
   (cap.dispatch)(op, args)
+}
+
+///|
+/// Dynamic `(ns, op, args, output)` dispatch resolving `op` at runtime and
+/// binding `output` for ops declaring `output_arg >= 0`, enforcing `is_cap_allowed`.
+pub fn CapSession::dispatch_with_output(
+  self : CapSession,
+  ns : String,
+  op : String,
+  args : Array[@HostValue.HostArg],
+  output : @CapTable.OutputBuffer?,
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  if self.closed {
+    return Err(@HostValue.HostError::closed("CapSession is closed"))
+  }
+  if !self.is_cap_allowed(ns) {
+    return Err(
+      @HostValue.HostError::denied(
+        "capability not allowed by session scope: \{ns}",
+      ),
+    )
+  }
+  guard self.mounts_by_ns.get(ns) is Some(cap) else {
+    return Err(@HostValue.HostError::unsupported_op("\{ns}.\{op}"))
+  }
+  if self.dispatch_poll_op(ns, cap, op) is Some(ret) {
+    return Ok(ret)
+  }
+  match cap.ops.search_by(fn(meta) { meta.name == op }) {
+    Some(ord) => (cap.dispatch_ordinal_with_output)(ord, args, output)
+    None => Err(@HostValue.HostError::unsupported_op("\{ns}.\{op}"))
+  }
 }
 
 ///|
@@ -668,6 +752,13 @@ pub fn CapSession::dispatch_ordinal_with_output(
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
   if self.closed {
     return Err(@HostValue.HostError::closed("CapSession is closed"))
+  }
+  if !self.is_cap_allowed(ns) {
+    return Err(
+      @HostValue.HostError::denied(
+        "capability not allowed by session scope: \{ns}",
+      ),
+    )
   }
   guard self.mounts_by_ns.get(ns) is Some(cap) else {
     return Err(@HostValue.HostError::unsupported_op("\{ns}.#\{ord}"))
@@ -1061,7 +1152,10 @@ pub fn CapSession::has_bare_event_channel(
 
 ///|
 pub fn CapSession::scope(self : CapSession) -> SessionScope {
-  self.scope
+  {
+    ..self.scope,
+    allowed_caps: self.priv_allowed_caps.map(fn(xs) { xs.copy() }),
+  }
 }
 
 ///|
@@ -1190,21 +1284,31 @@ pub fn CapSession::to_host_caps_dts(
 
 ///|
 /// Render `(ns, source)` MoonBit `--target js` guest facades for all mounted
-/// capabilities in deterministic mount order.
+/// capabilities in deterministic mount order, deduplicating colliding prefixes.
 pub fn CapSession::to_mbt_js_facades(
   self : CapSession,
   zero_copy_input_bytes~ : Bool = false,
 ) -> Array[(String, String)] {
+  let used_prefixes : Map[String, Bool] = Map([])
   self
   .mounts()
-  .map(fn(m) { (m.ns, m.to_mbt_js_facade(zero_copy_input_bytes~)) })
+  .map(fn(m) {
+    let prefix = @CapTable.unique_mbt_ns_prefix(m.ns, used_prefixes)
+    (m.ns, m.to_mbt_js_facade(zero_copy_input_bytes~, ns_prefix=prefix))
+  })
 }
 
 ///|
 /// Render `(ns, source)` pure-MoonBit native facades over `@CapSession.CapSession`
-/// for all mounted capabilities in deterministic mount order.
+/// for all mounted capabilities in deterministic mount order, deduplicating colliding prefixes.
 pub fn CapSession::to_mbt_native_facades(
   self : CapSession,
 ) -> Array[(String, String)] {
-  self.mounts().map(fn(m) { (m.ns, m.to_mbt_native_facade()) })
+  let used_prefixes : Map[String, Bool] = Map([])
+  self
+  .mounts()
+  .map(fn(m) {
+    let prefix = @CapTable.unique_mbt_ns_prefix(m.ns, used_prefixes)
+    (m.ns, m.to_mbt_native_facade(ns_prefix=prefix))
+  })
 }

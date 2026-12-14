@@ -35,9 +35,12 @@ fn mbt_snake_case(s : String) -> String {
 }
 
 ///|
-fn mbt_ns_prefix(ns : String) -> String {
+/// Convert a capability namespace (e.g. `"com.acme.camera_ai"`) to a clean
+/// MoonBit snake_case identifier prefix (using `__` between dotted segments).
+pub fn mbt_ns_prefix(ns : String) -> String {
   if !ns.contains(".") {
-    return mbt_snake_case(ns)
+    let s = mbt_snake_case(ns)
+    return if s.is_empty() { "cap" } else { s }
   }
   let segs : Array[String] = []
   for seg in ns.split(".") {
@@ -46,17 +49,28 @@ fn mbt_ns_prefix(ns : String) -> String {
       segs.push(s)
     }
   }
-  segs.join("__")
+  if segs.is_empty() {
+    "cap"
+  } else {
+    segs.join("__")
+  }
+}
+
+///|
+/// Compute a session-unique MoonBit namespace prefix for `ns`, disambiguating
+/// case/separator collisions (e.g. `"appLinks"` vs `"app_links"`).
+pub fn unique_mbt_ns_prefix(ns : String, used : Map[String, Bool]) -> String {
+  unique_ident(mbt_ns_prefix(ns), used)
 }
 
 ///|
 let mbt_reserved_idents : Array[String] = [
-  "as", "async", "break", "catch", "const", "continue", "defer", "derive", "else",
-  "enum", "errdefer", "extern", "fn", "fnalias", "for", "guard", "if", "impl", "import",
-  "in", "init", "is", "let", "loop", "main", "match", "mut", "open", "priv", "pub",
-  "raise", "readonly", "ref", "return", "self", "Self", "struct", "suberror", "test",
-  "throw", "trait", "traitalias", "try", "type", "typealias", "using", "where", "while",
-  "with",
+  "as", "async", "break", "catch", "const", "continue", "declare", "defer", "derive",
+  "else", "enum", "errdefer", "extern", "false", "fn", "fnalias", "for", "guard",
+  "if", "impl", "import", "in", "init", "is", "let", "lexmatch", "loop", "main",
+  "match", "mut", "noraise", "open", "priv", "pub", "raise", "readonly", "ref", "return",
+  "self", "Self", "struct", "suberror", "test", "throw", "trait", "traitalias", "true",
+  "try", "type", "typealias", "using", "virtual", "where", "while", "with",
 ]
 
 ///|
@@ -215,8 +229,9 @@ pub fn render_mbt_js_facade(
   zero_copy_input_bytes~ : Bool = false,
   variadic_tails~ : Array[TypeDesc?] = [],
   output_args~ : Array[Int32] = [],
+  ns_prefix~ : String = "",
 ) -> String {
-  let prefix = mbt_ns_prefix(ns)
+  let prefix = if ns_prefix.is_empty() { mbt_ns_prefix(ns) } else { ns_prefix }
   let ns_json = Json::string(ns).stringify()
   let used_fns : Map[String, Bool] = Map([])
   let sb = StringBuilder()
@@ -239,7 +254,11 @@ pub fn render_mbt_js_facade(
     } else {
       -1
     }
-    let fn_name = unique_ident("\{prefix}_\{mbt_snake_case(op_name)}", used_fns)
+    let op_ident = mbt_snake_case(op_name)
+    let fn_name = unique_ident(
+      "\{prefix}_\{if op_ident.is_empty() { "op" } else { op_ident }}",
+      used_fns,
+    )
     let op_json = Json::string(op_name).stringify()
     let err_lit = Json::string("capability not mounted: \{ns}.\{op_name}").stringify()
     let (ret_is_opt, ret_inner) = unwrap_opt_type(ret, types)
@@ -483,8 +502,9 @@ pub fn render_mbt_js_facade(
   }
   for ev in events {
     let helper = ev.helper_name()
+    let ch_ident = mbt_snake_case(ev.channel)
     let fn_name = unique_ident(
-      "\{prefix}_on_\{mbt_snake_case(ev.channel)}_event",
+      "\{prefix}_on_\{if ch_ident.is_empty() { "event" } else { ch_ident }}_event",
       used_fns,
     )
     let helper_json = Json::string(helper).stringify()
@@ -513,8 +533,9 @@ pub fn render_mbt_js_facade(
     sb.write_string("  #|     cb(__s === undefined ? \"null\" : __s);\n")
     sb.write_string("  #|   });\n")
     sb.write_string("  #| }\n")
+    let ch_batch_ident = mbt_snake_case(ev.channel)
     let batch_fn_name = unique_ident(
-      "\{prefix}_on_\{mbt_snake_case(ev.channel)}_batch",
+      "\{prefix}_on_\{if ch_batch_ident.is_empty() { "event" } else { ch_batch_ident }}_batch",
       used_fns,
     )
     sb.write_string("\n///|\n")
@@ -632,8 +653,9 @@ pub fn render_mbt_native_facade(
   events : Array[EventSpec],
   variadic_tails~ : Array[TypeDesc?] = [],
   output_args~ : Array[Int32] = [],
+  ns_prefix~ : String = "",
 ) -> String {
-  let prefix = mbt_ns_prefix(ns)
+  let prefix = if ns_prefix.is_empty() { mbt_ns_prefix(ns) } else { ns_prefix }
   let ns_json = Json::string(ns).stringify()
   let used_fns : Map[String, Bool] = Map([])
   let sb = StringBuilder()
@@ -656,7 +678,11 @@ pub fn render_mbt_native_facade(
     } else {
       -1
     }
-    let fn_name = unique_ident("\{prefix}_\{mbt_snake_case(op_name)}", used_fns)
+    let op_ident = mbt_snake_case(op_name)
+    let fn_name = unique_ident(
+      "\{prefix}_\{if op_ident.is_empty() { "op" } else { op_ident }}",
+      used_fns,
+    )
     let op_json = Json::string(op_name).stringify()
     let (ret_is_opt, ret_inner) = unwrap_opt_type(ret, types)
     let ret_inner_mbt = mbt_nonopt_type(ret_inner)
@@ -746,7 +772,7 @@ pub fn render_mbt_native_facade(
           sb.write_string("    None => None\n")
           sb.write_string("  }\n")
           sb.write_string(
-            "  match session.dispatch_ordinal_with_output(\{ns_json}, \{op_idx}, __args, __out_opt) {\n",
+            "  match session.dispatch_with_output(\{ns_json}, \{op_json}, __args, __out_opt) {\n",
           )
         } else {
           sb.write_string("  let __out_buf : @CapTable.OutputBuffer = {\n")
@@ -768,7 +794,7 @@ pub fn render_mbt_native_facade(
           sb.write_string("    },\n")
           sb.write_string("  }\n")
           sb.write_string(
-            "  match session.dispatch_ordinal_with_output(\{ns_json}, \{op_idx}, __args, Some(__out_buf)) {\n",
+            "  match session.dispatch_with_output(\{ns_json}, \{op_json}, __args, Some(__out_buf)) {\n",
           )
         }
       None =>
@@ -794,8 +820,9 @@ pub fn render_mbt_native_facade(
     sb.write_string("}\n")
   }
   for ev in events {
+    let ch_ident = mbt_snake_case(ev.channel)
     let fn_name = unique_ident(
-      "\{prefix}_on_\{mbt_snake_case(ev.channel)}_event",
+      "\{prefix}_on_\{if ch_ident.is_empty() { "event" } else { ch_ident }}_event",
       used_fns,
     )
     let ch_json = Json::string(ev.channel).stringify()
@@ -822,6 +849,7 @@ pub fn render_mbt_native_facade(
 pub fn[H] CapTable::to_mbt_js_facade(
   self : CapTable[H],
   zero_copy_input_bytes~ : Bool = false,
+  ns_prefix~ : String = "",
 ) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
@@ -837,13 +865,17 @@ pub fn[H] CapTable::to_mbt_js_facade(
     zero_copy_input_bytes~,
     variadic_tails~,
     output_args~,
+    ns_prefix~,
   )
 }
 
 ///|
 /// Generate a pure-MoonBit native facade over `@CapSession.CapSession` for
 /// this capability table.
-pub fn[H] CapTable::to_mbt_native_facade(self : CapTable[H]) -> String {
+pub fn[H] CapTable::to_mbt_native_facade(
+  self : CapTable[H],
+  ns_prefix~ : String = "",
+) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
@@ -857,5 +889,6 @@ pub fn[H] CapTable::to_mbt_native_facade(self : CapTable[H]) -> String {
     self.events,
     variadic_tails~,
     output_args~,
+    ns_prefix~,
   )
 }

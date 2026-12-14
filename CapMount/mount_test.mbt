@@ -153,13 +153,10 @@ test "CapMount::def exposes stateless CapSchema without calling make_host and sp
       }),
     ],
   )
-  let def = @CapMount.CapMount::new(
-    table,
-    make_host=fn() {
-      made.val += 1
-      Ref(0)
-    },
-  ).def(slot~)
+  let def = @CapMount.CapMount::new(table, make_host=fn() {
+    made.val += 1
+    Ref(0)
+  }).def(slot~)
   assert_eq(made.val, 0)
   assert_eq(def.schema.ns, "com.acme.lazy")
   assert_eq(def.schema.op_names(), ["inc"])
@@ -191,9 +188,14 @@ test "CapSchema::to_mbt_js_facade threads output_arg and ExtensionBag isolates t
     ),
   ])
   let def = @CapMount.CapMount::new(table, make_host=fn() { () }).def()
+  let dts = def.schema.to_dts()
+  assert_true(dts.contains("dest: Uint8Array): number;"))
+  assert_true(dts.contains("@param offset Safe 53-bit integer"))
   let facade = def.schema.to_mbt_js_facade(zero_copy_input_bytes=false)
   assert_true(facade.contains("dest : FixedArray[Byte]"))
-  assert_true(facade.contains("h[\"fill\"](__p0_ok ? __p0_v : undefined, __p1)"))
+  assert_true(
+    facade.contains("h[\"fill\"](__p0_ok ? __p0_v : undefined, __p1)"),
+  )
   assert_false(facade.contains("new Uint8Array(__p1)"))
 
   let tag_str : @CapMount.ExtensionTag[String] = @CapMount.ExtensionTag::new(

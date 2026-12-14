@@ -22,6 +22,7 @@ pub fn CoreCapHooks::from_drivers(
   sys_info~ : () -> AppSysInfo,
   dirty_ref~ : Ref[Bool] = { val: false, },
   wake_fn~ : () -> Unit = fn() { () },
+  kv_quota_bytes~ : Ref[Int32?] = { val: None, },
 ) -> CoreCapHooks {
   let pending_net : Map[Int32, (Result[(Int32, Bytes), String]) -> Unit] = Map([])
   let pending_file_cb : Ref[((String?) -> Unit)?] = { val: None, }
@@ -29,8 +30,18 @@ pub fn CoreCapHooks::from_drivers(
     clipboard_read: fn() { clipboard.read_text() },
     clipboard_write: fn(s) { clipboard.write_text(s) },
     kv_get: fn(k) { kv.kv_get(k) },
-    kv_set: fn(k, v) { kv.kv_set(k, v) },
-    kv_remove: fn(k) { kv.kv_remove(k) },
+    kv_set: fn(k, v) {
+      kv.kv_set(k, v)
+      if !k.has_prefix("defaults:") {
+        kv_quota_bytes.val = None
+      }
+    },
+    kv_remove: fn(k) {
+      kv.kv_remove(k)
+      if !k.has_prefix("defaults:") {
+        kv_quota_bytes.val = None
+      }
+    },
     secret_get: fn(k) {
       match secrets.secret_get(k) {
         Ok(v) => v
@@ -119,6 +130,8 @@ pub fn CoreCapHooks::from_drivers(
         @sandbox.native_jailed_fs_backend(root_dir)
       }
     },
+    wake_fn,
+    kv_quota_bytes,
   }
 }
 

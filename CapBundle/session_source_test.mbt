@@ -463,3 +463,114 @@ test "NativeCapBundle::file_panel_factory isolates picked files and wakes per Ca
   )
   sess_a.close()
 }
+
+///|
+test "NativeCapBundle ecosystem mount filters services by SessionScope::allowed_caps" {
+  let b = @bundle.NativeCapBundle::memory()
+  let eco_only = @CapSession.CapSession::new(
+    b,
+    scope=@CapSession.SessionScope::new(allowed_caps=Some(["ecosystem"])),
+  )
+  assert_eq(eco_only.dispatch("ecosystem", "services", []), Ok(Str("[]")))
+  assert_eq(
+    eco_only.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("status"),
+      Str("{}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"permission_denied\"}")),
+  )
+  eco_only.close()
+
+  let partial = @CapSession.CapSession::new(
+    b,
+    scope=@CapSession.SessionScope::new(
+      allowed_caps=Some(["ecosystem", "location", "ecosystem.iap"]),
+    ),
+  )
+  assert_eq(
+    partial.dispatch("ecosystem", "services", []),
+    Ok(Str("[\"iap\",\"location\"]")),
+  )
+  match
+    partial.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("status"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"ok\":true"))
+    _ => fail("expected iap allowed")
+  }
+  match
+    partial.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("status"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"ok\":true"))
+    _ => fail("expected location allowed")
+  }
+  assert_eq(
+    partial.dispatch("ecosystem", "dispatch", [
+      Str("bluetooth"),
+      Str("status"),
+      Str("{}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"permission_denied\"}")),
+  )
+  partial.close()
+}
+
+///|
+test "two concurrent CapSessions sharing KvStorageDriver enforce shared 5 MiB quota without underflow" {
+  let kv = @bundle.MemoryKvStorageDriver::new()
+  let core = @bundle.CoreCapHooks::from_drivers(
+    kv~,
+    secrets=@bundle.MemorySecretStoreDriver::new(),
+    net_io=(
+      BundleMockTransport::{
+        kv: Map([]),
+        secrets: Map([]),
+        net_polled: Ref(true),
+        io_polled: Ref(true),
+        panel_done: Ref(None),
+      } : &@CapSession.NetIoDriver),
+    clipboard=@caps_clipboard.MemoryClipboardDriver::new(),
+    sys_info=fn() {
+      {
+        platform: "macos",
+        arch: "arm64",
+        hostname: "test",
+        locale: "en-US",
+        os_version: "15.0",
+        cpu_count: 4,
+      }
+    },
+  )
+  let bundle : @bundle.NativeCapBundle = {
+    ..@bundle.NativeCapBundle::memory(),
+    core,
+    kv_storage: Some(kv),
+  }
+  let s1 = @CapSession.CapSession::new(bundle)
+  let s2 = @CapSession.CapSession::new(bundle)
+
+  let three_mb = String::make(3 * 1024 * 1024, 'x')
+  assert_eq(s1.dispatch("origin", "set", [Str("a"), Str(three_mb)]), Ok(Void))
+  // Second concurrent session cannot bypass the shared 5 MiB quota.
+  assert_true(
+    s2.dispatch("origin", "set", [Str("b"), Str(three_mb)])
+    is Err({ code: Internal, .. }),
+  )
+
+  // Removing via s1 updates shared quota so s2 can now store 3 MiB.
+  assert_eq(s1.dispatch("origin", "remove", [Str("a")]), Ok(Void))
+  assert_eq(s2.dispatch("origin", "set", [Str("b"), Str(three_mb)]), Ok(Void))
+
+  // Direct core.kv_remove resets cached quota_bytes cleanly and never underflows.
+  (bundle.core.kv_remove)("b")
+  assert_eq(s1.dispatch("origin", "remove", [Str("b")]), Ok(Void))
+  assert_eq(s1.dispatch("origin", "set", [Str("c"), Str(three_mb)]), Ok(Void))
+  s1.close()
+  s2.close()
+}

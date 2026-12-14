@@ -593,3 +593,275 @@ test "NativeCapBundle::dispatch_service_op unlocks real ops for iap, location, b
     "{\"ok\":false,\"error\":\"unknown_op\"}",
   )
 }
+
+///|
+priv struct DeferredIapDriver {
+  pending_query : Ref[((Result[Array[@caps_iap.IapProduct], String]) -> Unit)?]
+  pending_purchase : Ref[((@caps_iap.IapPurchase) -> Unit)?]
+}
+
+///|
+impl @caps_iap.IapDriver for DeferredIapDriver with fn is_available(_self) {
+  true
+}
+
+///|
+impl @caps_iap.IapDriver for DeferredIapDriver with fn query_products(
+  self,
+  _ids,
+  _kind,
+  cb,
+) {
+  self.pending_query.val = Some(cb)
+}
+
+///|
+impl @caps_iap.IapDriver for DeferredIapDriver with fn launch_purchase(
+  self,
+  _pid,
+  cb,
+) {
+  self.pending_purchase.val = Some(cb)
+}
+
+///|
+impl @caps_iap.IapDriver for DeferredIapDriver with fn acknowledge_purchase(
+  _self,
+  _tok,
+  cb,
+) {
+  cb(Ok(()))
+}
+
+///|
+impl @caps_iap.IapDriver for DeferredIapDriver with fn restore_purchases(
+  _self,
+  cb,
+) {
+  cb(Ok([]))
+}
+
+///|
+test "NativeCapBundle::dispatch_service_op supports deferred async callbacks, pollResult, streaming drainEvents, and byte validation" {
+  let wakes = Ref(0)
+  let base = @bundle.NativeCapBundle::memory()
+  let core : @bundle.CoreCapHooks = {
+    ..base.core,
+    wake_fn: fn() { wakes.val += 1 },
+  }
+  let iap_drv : DeferredIapDriver = {
+    pending_query: { val: None, },
+    pending_purchase: { val: None, },
+  }
+  let loc_drv = @caps_location.MemoryLocationDriver::new(supported=true)
+  let ble_drv = @caps_bluetooth.MemoryBleDriver::new(powered_on=true)
+  let nfc_drv = @caps_nfc.MemoryNfcDriver::new(available=true)
+  let speech_drv = @caps_speech.MemorySpeechDriver::new(
+    stt_available=true,
+    tts_available=true,
+  )
+  let b : @bundle.NativeCapBundle = {
+    ..base,
+    core,
+    iap: iap_drv,
+    location: loc_drv,
+    bluetooth: ble_drv,
+    nfc: nfc_drv,
+    speech: speech_drv,
+  }
+
+  // Deferred IAP async callback -> pending:true -> pollResult returns payload once.
+  let init_resp = b.dispatch_service_op(
+    "iap", "query_products", "{\"ids\":[\"pro\"],\"kind\":\"non_consumable\"}",
+  )
+  assert_true(
+    init_resp.contains("\"pending\":true") && init_resp.contains("req_1"),
+  )
+  assert_eq(
+    b.dispatch_service_op("iap", "poll_result", "{\"requestId\":\"req_1\"}"),
+    "{\"ok\":true,\"pending\":true}",
+  )
+  assert_eq(wakes.val, 0)
+  match iap_drv.pending_query.val {
+    Some(cb) =>
+      cb(
+        Ok([
+          {
+            id: "pro",
+            title: "Pro",
+            description: "All features",
+            formatted_price: "$4.99",
+            price_micros: 4990000L,
+            currency_code: "USD",
+            kind: @caps_iap.IapProductKind::NonConsumable,
+          },
+        ]),
+      )
+    None => fail("expected pending IAP callback")
+  }
+  assert_eq(wakes.val, 1)
+  let polled = b.dispatch_service_op(
+    "iap", "pollResult", "{\"request_id\":\"req_1\"}",
+  )
+  assert_true(polled.contains("\"title\":\"Pro\""))
+  assert_eq(
+    b.dispatch_service_op("iap", "poll_result", "{\"requestId\":\"req_1\"}"),
+    "{\"ok\":false,\"error\":\"unknown_request\"}",
+  )
+
+  // Top-level poll_result works consistently too.
+  let p2 = b.dispatch_service_op(
+    "iap", "launch_purchase", "{\"productId\":\"pro\"}",
+  )
+  assert_true(p2.contains("req_2"))
+  iap_drv.pending_purchase.val.unwrap()({
+    product_id: "pro",
+    purchase_token: "tok_2",
+    order_id: None,
+    acknowledged: false,
+    state: @caps_iap.IapPurchaseState::Purchased,
+  })
+  assert_true(
+    b
+    .dispatch_service_op("poll_result", "", "{\"requestId\":\"req_2\"}")
+    .contains("tok_2"),
+  )
+
+  // Streaming callbacks: location.start_watch -> drainEvents.
+  assert_true(
+    b
+    .dispatch_service_op("location", "start_watch", "{}")
+    .contains("\"watchId\":1"),
+  )
+  let wakes_before = wakes.val
+  loc_drv.push_location(
+    @caps_location.Coordinates::new(35.6762, 139.6503, timestamp_ms=2000L),
+  )
+  assert_eq(wakes.val, wakes_before + 1)
+  let loc_ev = b.dispatch_service_op("location", "drainEvents", "{}")
+  assert_true(loc_ev.contains("35.6762") && loc_ev.contains("\"dropped\":0"))
+  assert_eq(
+    b.dispatch_service_op("location", "drain_events", "{}"),
+    "{\"ok\":true,\"events\":[],\"dropped\":0}",
+  )
+
+  // Streaming overflow (>256) increments dropped and retains newest 256.
+  for i = 0; i < 260; i = i + 1 {
+    loc_drv.push_location(
+      @caps_location.Coordinates::new(
+        i.to_double(),
+        0.0,
+        timestamp_ms=i.to_int64(),
+      ),
+    )
+  }
+  let overflow = b.dispatch_service_op("location", "drain_events", "{}")
+  assert_true(
+    overflow.contains("\"dropped\":4") && !overflow.contains("\"lat\":0,"),
+  )
+
+  // Bluetooth scan + characteristic subscription -> drain_events.
+  ble_drv.add_peripheral(
+    {
+      id: "ble-1",
+      name: "Heart",
+      rssi: -45,
+      service_uuids: ["180d"],
+      connectable: true,
+    },
+    [
+      {
+        uuid: "180d",
+        characteristics: [
+          {
+            uuid: "2a37",
+            properties: @caps_bluetooth.BLE_PROP_NOTIFY |
+            @caps_bluetooth.BLE_PROP_WRITE,
+            value: b"\x00",
+          },
+        ],
+      },
+    ],
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "bluetooth", "start_scan", "{\"serviceUuids\":[\"180d\"]}",
+    )
+    .contains("ble-1"),
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "connect", "{\"peripheralId\":\"ble-1\"}",
+    ),
+    "{\"ok\":true}",
+  )
+  assert_true(
+    b
+    .dispatch_service_op(
+      "bluetooth", "subscribe_characteristic", "{\"peripheralId\":\"ble-1\",\"serviceUuid\":\"180d\",\"characteristicUuid\":\"2a37\"}",
+    )
+    .contains("\"subscribed\":true"),
+  )
+  assert_true(
+    ble_drv.notify_characteristic("ble-1", "180d", "2a37", b"\x2a\x07"),
+  )
+  let ble_ev = b.dispatch_service_op("bluetooth", "drain_events", "{}")
+  assert_true(ble_ev.contains("ble-1") && ble_ev.contains("[42,7]"))
+
+  // NFC session -> simulate_tag_detected -> drain_events.
+  assert_true(
+    b
+    .dispatch_service_op("nfc", "start_session", "{}")
+    .contains("\"started\":true"),
+  )
+  assert_true(
+    nfc_drv.simulate_tag_detected({
+      uid_hex: "04CAFE",
+      techs: ["Ndef"],
+      records: [@caps_nfc.NdefRecordKind::Text("en", "hello")],
+      writable: true,
+      max_bytes: 64,
+    }),
+  )
+  let nfc_ev = b.dispatch_service_op("nfc", "drain_events", "{}")
+  assert_true(nfc_ev.contains("04CAFE") && nfc_ev.contains("\"hello\""))
+
+  // Speech STT -> simulate_transcript -> drain_events.
+  assert_eq(
+    b.dispatch_service_op("speech", "start_stt", "{\"locale\":\"en-US\"}"),
+    "{\"ok\":true}",
+  )
+  assert_true(
+    speech_drv.simulate_transcript({
+      text: "hello moonbit",
+      is_final: true,
+      confidence: 0.95,
+    }),
+  )
+  let speech_ev = b.dispatch_service_op("speech", "drain_events", "{}")
+  assert_true(
+    speech_ev.contains("hello moonbit") &&
+    speech_ev.contains("\"isFinal\":true"),
+  )
+
+  // service_parse_bytes_json rejects fractional, negative, or >255 byte values.
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "write_characteristic", "{\"peripheralId\":\"ble-1\",\"serviceUuid\":\"180d\",\"characteristicUuid\":\"2a37\",\"value\":[-0.9]}",
+    ),
+    "{\"ok\":false,\"error\":\"missing_characteristic_fields\"}",
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "write_characteristic", "{\"peripheralId\":\"ble-1\",\"serviceUuid\":\"180d\",\"characteristicUuid\":\"2a37\",\"value\":[12.7]}",
+    ),
+    "{\"ok\":false,\"error\":\"missing_characteristic_fields\"}",
+  )
+  assert_eq(
+    b.dispatch_service_op(
+      "bluetooth", "write_characteristic", "{\"peripheralId\":\"ble-1\",\"serviceUuid\":\"180d\",\"characteristicUuid\":\"2a37\",\"value\":[256]}",
+    ),
+    "{\"ok\":false,\"error\":\"missing_characteristic_fields\"}",
+  )
+}

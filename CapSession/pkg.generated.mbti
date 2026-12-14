@@ -4,6 +4,7 @@ package "opraying/caps/CapSession"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "moonbitlang/core/ref",
   "opraying/caps/AppLinks",
   "opraying/caps/Audio",
   "opraying/caps/CapMount",
@@ -133,6 +134,7 @@ pub fn CapSession::detach_runtime_hooks(Self, Int32) -> Bool
 pub fn CapSession::dispatch(Self, String, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::dispatch_ordinal(Self, String, Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::dispatch_ordinal_with_output(Self, String, Int32, Array[@HostValue.HostArg], @CapTable.OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn CapSession::dispatch_with_output(Self, String, String, Array[@HostValue.HostArg], @CapTable.OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn CapSession::effective_app_id(Self) -> String
 pub fn CapSession::effective_cpu_count(Self, Int32) -> Int32
 pub fn CapSession::effective_fallback_dimensions(Self) -> (Double, Double, Double)
@@ -267,7 +269,7 @@ pub fn NetCapHost::new(driver? : &NetIoDriver?) -> Self
 pub struct OriginCapHost {
   // private fields
 }
-pub fn OriginCapHost::new(kv_driver? : &KvStorageDriver?, get_app_id? : () -> String, get_cpu_count? : () -> Int32) -> Self
+pub fn OriginCapHost::new(kv_driver? : &KvStorageDriver?, get_app_id? : () -> String, get_cpu_count? : () -> Int32, quota_bytes? : @ref.Ref[Int32?]) -> Self
 
 pub(all) struct PrimaryWindowHooks {
   window_id : String
@@ -300,6 +302,7 @@ pub(all) struct SessionScope {
   monotonic_nanos : () -> Int64
   allowed_caps : Array[String]?
 }
+pub fn SessionScope::child(Self, session_id? : String, allowed_caps? : Array[String]?) -> Self
 pub fn SessionScope::new(session_id? : String, app_id? : String, data_dir? : String, fs_root? : String, fs_disk? : @Fs.FsDiskOps, primary_window? : PrimaryWindowHooks, wake? : () -> Unit, monotonic_nanos? : () -> Int64, allowed_caps? : Array[String]?) -> Self
 pub fn SessionScope::prefix(Self) -> String
 

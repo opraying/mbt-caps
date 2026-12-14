@@ -8,7 +8,7 @@ pub struct OriginCapHost {
   priv mut next_sub : Int32
   priv held_locks : Map[String, Int32]
   priv inbox : Array[String]
-  priv mut used_bytes : Int32?
+  priv used_bytes : Ref[Int32?]
 }
 
 ///|
@@ -16,6 +16,7 @@ pub fn OriginCapHost::new(
   kv_driver~ : &KvStorageDriver? = None,
   get_app_id~ : () -> String = fn() { "app" },
   get_cpu_count~ : () -> Int32 = fn() { 1 },
+  quota_bytes~ : Ref[Int32?] = { val: None, },
 ) -> OriginCapHost {
   let resolved_kv : &KvStorageDriver = match kv_driver {
     Some(d) => d
@@ -29,27 +30,31 @@ pub fn OriginCapHost::new(
     next_sub: 1,
     held_locks: Map([]),
     inbox: [],
-    used_bytes: None,
+    used_bytes: quota_bytes,
   }
 }
 
 ///|
-fn OriginCapHost::ensure_used_bytes(self : OriginCapHost) -> Int32 {
-  match self.used_bytes {
-    Some(n) => n
-    None => {
-      let mut total = 0
-      for ek in self.kv_keys() {
-        if ek.has_prefix("defaults:") {
-          continue
-        }
-        if self.kv_get(ek) is Some(s) {
-          total += ek.length() + s.length()
-        }
-      }
-      self.used_bytes = Some(total)
-      total
+fn OriginCapHost::recompute_used_bytes(self : OriginCapHost) -> Int32 {
+  let mut total = 0
+  for ek in self.kv_keys() {
+    if ek.has_prefix("defaults:") {
+      continue
     }
+    if self.kv_get(ek) is Some(s) {
+      total += ek.length() + s.length()
+    }
+  }
+  let clamped = if total < 0 { 0 } else { total }
+  self.used_bytes.val = Some(clamped)
+  clamped
+}
+
+///|
+fn OriginCapHost::ensure_used_bytes(self : OriginCapHost) -> Int32 {
+  match self.used_bytes.val {
+    Some(n) => if n < 0 { 0 } else { n }
+    None => self.recompute_used_bytes()
   }
 }
 
@@ -73,27 +78,34 @@ fn OriginCapHost::kv_set(
   if new_size > quota {
     return Err("QuotaExceededError: localStorage quota exceeded")
   }
-  let prev_total = self.ensure_used_bytes()
+  let mut prev_total = self.ensure_used_bytes()
   let prev_entry = match self.kv_get(k) {
     Some(old_v) => k.length() + old_v.length()
     None => 0
   }
-  let next_total = prev_total - prev_entry + new_size
+  let mut next_total = prev_total - prev_entry + new_size
+  if next_total < 0 || next_total > quota {
+    prev_total = self.recompute_used_bytes()
+    next_total = prev_total - prev_entry + new_size
+  }
   if next_total > quota {
     return Err("QuotaExceededError: localStorage quota exceeded")
   }
+  let clamped_total = if next_total < 0 { 0 } else { next_total }
   self.kv_driver.kv_set(k, v)
-  self.used_bytes = Some(next_total)
+  self.used_bytes.val = Some(clamped_total)
   Ok(())
 }
 
 ///|
 fn OriginCapHost::kv_remove(self : OriginCapHost, k : String) -> Unit {
   if !k.has_prefix("defaults:") {
-    if self.used_bytes is Some(total) {
+    if self.used_bytes.val is Some(total) {
       if self.kv_get(k) is Some(old_v) {
         let next = total - (k.length() + old_v.length())
-        self.used_bytes = Some(if next < 0 { 0 } else { next })
+        self.kv_driver.kv_remove(k)
+        self.used_bytes.val = Some(if next < 0 { 0 } else { next })
+        return
       }
     }
   }
@@ -107,7 +119,7 @@ fn OriginCapHost::kv_clear_origin(self : OriginCapHost) -> Unit {
       self.kv_driver.kv_remove(k)
     }
   }
-  self.used_bytes = Some(0)
+  self.used_bytes.val = Some(0)
 }
 
 ///|
@@ -780,10 +792,18 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         "readBytesInto",
         args=[("index", Int), ("offset", Int53), ("dest", Bytes)],
         ret=Int,
+        doc="Read up to dest.length bytes from picked file `index` starting at non-negative byte `offset` into `dest`.",
         output_arg=2,
         fn(h, args) {
           let index = @CapTable.arg_int(args, 0)
           let offset = @CapTable.arg_int64(args, 1)
+          if index < 0 || offset < 0L {
+            return Err(
+              @HostValue.HostError::bad_args(
+                "files.readBytesInto: negative index or offset",
+              ),
+            )
+          }
           match @CapTable.active_output_buffer() {
             Some(out) => {
               let cap = match (out.byte_length)() {
@@ -825,6 +845,7 @@ pub fn files_cap_table() -> @CapTable.CapTable[FilesCapHost] {
         "write",
         args=[("index", Int), ("offset", Int53), ("data", BytesOrStr)],
         ret=Int,
+        doc="Write `data` to picked file `index`: `offset === 0` replaces/truncates the file; `offset > 0` patches in-place from `offset`.",
         fn(h, args) {
           let bytes = match args.get(2) {
             Some(Bytes(b)) => b

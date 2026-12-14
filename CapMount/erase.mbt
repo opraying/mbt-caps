@@ -311,6 +311,7 @@ pub fn CapSchema::to_dts(self : CapSchema) -> String {
     op_meta,
     self.events,
     variadic_tails~,
+    output_args=self.op_outputs(),
   )
 }
 
@@ -325,6 +326,7 @@ pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
 pub fn CapSchema::to_mbt_js_facade(
   self : CapSchema,
   zero_copy_input_bytes~ : Bool = false,
+  ns_prefix~ : String = "",
 ) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
@@ -339,6 +341,7 @@ pub fn CapSchema::to_mbt_js_facade(
     zero_copy_input_bytes~,
     variadic_tails~,
     output_args=self.op_outputs(),
+    ns_prefix~,
   )
 }
 
@@ -347,13 +350,17 @@ pub fn CapSchema::to_mbt_js_facade(
 pub fn AnyMountedCap::to_mbt_js_facade(
   self : AnyMountedCap,
   zero_copy_input_bytes~ : Bool = false,
+  ns_prefix~ : String = "",
 ) -> String {
-  self.schema.to_mbt_js_facade(zero_copy_input_bytes~)
+  self.schema.to_mbt_js_facade(zero_copy_input_bytes~, ns_prefix~)
 }
 
 ///|
 /// Render a pure-MoonBit native facade over `@CapSession.CapSession` for this schema.
-pub fn CapSchema::to_mbt_native_facade(self : CapSchema) -> String {
+pub fn CapSchema::to_mbt_native_facade(
+  self : CapSchema,
+  ns_prefix~ : String = "",
+) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
@@ -366,13 +373,17 @@ pub fn CapSchema::to_mbt_native_facade(self : CapSchema) -> String {
     self.events,
     variadic_tails~,
     output_args=self.op_outputs(),
+    ns_prefix~,
   )
 }
 
 ///|
 /// Render a pure-MoonBit native facade over `@CapSession.CapSession` for this mounted capability.
-pub fn AnyMountedCap::to_mbt_native_facade(self : AnyMountedCap) -> String {
-  self.schema.to_mbt_native_facade()
+pub fn AnyMountedCap::to_mbt_native_facade(
+  self : AnyMountedCap,
+  ns_prefix~ : String = "",
+) -> String {
+  self.schema.to_mbt_native_facade(ns_prefix~)
 }
 
 ///|

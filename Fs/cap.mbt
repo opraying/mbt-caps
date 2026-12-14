@@ -424,6 +424,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         "readInto",
         args=[("path", Str), ("offset", Opt(Int53)), ("dest", Bytes)],
         ret=Str,
+        doc="Read a chunk of `path` starting at non-negative byte `offset` into mutable `dest`.",
         output_arg=2,
         fn(h, args) {
           let p = @HostValue.arg_str(args, 0)

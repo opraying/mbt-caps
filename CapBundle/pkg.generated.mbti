@@ -197,8 +197,10 @@ pub(all) struct CoreCapHooks {
   has_pending : () -> Bool
   env_var : (String) -> String?
   sandbox_backend : (String) -> @Fs.FsBackend
+  wake_fn : () -> Unit
+  kv_quota_bytes : @ref.Ref[Int32?]
 }
-pub fn CoreCapHooks::from_drivers(kv~ : &@CapSession.KvStorageDriver, secrets~ : &@CapSession.SecretStoreDriver, net_io~ : &@CapSession.NetIoDriver, file_panel? : &@CapSession.FilePanelDriver, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> @CapSession.AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit) -> Self
+pub fn CoreCapHooks::from_drivers(kv~ : &@CapSession.KvStorageDriver, secrets~ : &@CapSession.SecretStoreDriver, net_io~ : &@CapSession.NetIoDriver, file_panel? : &@CapSession.FilePanelDriver, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> @CapSession.AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit, kv_quota_bytes? : @ref.Ref[Int32?]) -> Self
 pub fn CoreCapHooks::memory(platform? : String, arch? : String, hostname? : String, locale? : String, os_version? : String, cpu_count? : Int32) -> Self
 
 pub(all) struct NativeCapBundle {
@@ -268,6 +270,11 @@ pub(all) struct NativeCapBundle {
   net_io : &@CapSession.NetIoDriver?
   file_panel : &@CapSession.FilePanelDriver?
   file_panel_factory : ((() -> Unit) -> &@CapSession.FilePanelDriver)?
+  service_async_results : Map[String, String]
+  service_async_order : Array[String]
+  service_stream_events : Map[String, Array[String]]
+  service_stream_dropped : Map[String, Int32]
+  next_service_req_id : @ref.Ref[Int32]
 }
 pub fn NativeCapBundle::analytics_host(Self) -> @Analytics.AnalyticsHost
 pub fn NativeCapBundle::auth_host(Self) -> @Auth.AuthHost

@@ -1466,18 +1466,19 @@ test "OriginCapHost tracks O(1) incremental quota across set, overwrite, remove,
   )
   assert_eq(kv.keys_calls.val, 1)
 
-  // Adding another 1 MiB exceeds 5 MiB quota and leaves cached used_bytes unchanged.
+  // Adding another 1 MiB exceeds 5 MiB quota; ground-truth is verified once
+  // via kv_keys() before rejecting, leaving cached used_bytes at 4.5 MiB.
   let one_mb = String::make(1024 * 1024, 'c')
   assert_true(
     s.dispatch("origin", "set", [Str("k2"), Str(one_mb)])
     is Err({ code: Internal, .. }),
   )
-  assert_eq(kv.keys_calls.val, 1)
+  assert_eq(kv.keys_calls.val, 2)
 
-  // Removing k1 frees 3.5 MiB in O(1), so 1 MiB now succeeds.
+  // Removing k1 frees 3.5 MiB in O(1), so 1 MiB now succeeds without re-scanning.
   assert_eq(s.dispatch("origin", "remove", [Str("k1")]), Ok(Void))
   assert_eq(s.dispatch("origin", "set", [Str("k2"), Str(one_mb)]), Ok(Void))
-  assert_eq(kv.keys_calls.val, 1)
+  assert_eq(kv.keys_calls.val, 2)
 
   // Clear resets quota to 0 while preserving defaults:pre.
   assert_eq(s.dispatch("origin", "clear", []), Ok(Void))
@@ -1508,10 +1509,10 @@ test "SessionScope::allowed_caps filters default, plugin, and ecosystem mounts" 
   assert_eq(s.mounts().map(fn(m) { m.ns }), ["clipboard", "origin"])
   assert_true(s.dispatch("origin", "set", [Str("k"), Str("v")]) is Ok(_))
   assert_true(
-    s.dispatch("fs", "read", [Str("a.txt")]) is Err({ code: UnsupportedOp, .. }),
+    s.dispatch("fs", "read", [Str("a.txt")]) is Err({ code: Denied, .. }),
   )
   assert_true(
-    s.dispatch("ecosystem", "services", []) is Err({ code: UnsupportedOp, .. }),
+    s.dispatch("ecosystem", "services", []) is Err({ code: Denied, .. }),
   )
   let plugin_slot : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new(
     "com.acme.blocked",
@@ -1601,5 +1602,138 @@ test "CapSession::to_mbt_native_facades emits pure-MoonBit CapSession wrappers" 
   assert_eq(generated_native_origin_set(s, "k", "v"), Ok(()))
   assert_eq(generated_native_origin_get(s, "k"), Ok(Some("v")))
   assert_eq(generated_native_origin_get(s, "missing"), Ok(None))
+  s.close()
+}
+
+///|
+test "CapSession allowed_caps tamper-proofing, SessionScope::child, and dispatch_with_output" {
+  let raw_allowed = ["origin", "clipboard", "files", "fs"]
+  let parent = @CapSession.SessionScope::new(
+    app_id="parent.app",
+    allowed_caps=Some(raw_allowed),
+  )
+  // Mutating the caller's original allowlist after SessionScope::new must not escalate.
+  raw_allowed.push("tray")
+  let s = @CapSession.CapSession::new(
+    @CapSession.MemoryCapSource::new(),
+    scope=parent,
+  )
+  // Mutating scope().allowed_caps must not escalate runtime checks.
+  match s.scope().allowed_caps {
+    Some(xs) => xs.push("tray")
+    None => fail("expected Some(allowed_caps)")
+  }
+  assert_false(s.is_cap_allowed("tray"))
+  assert_true(
+    s.dispatch("tray", "create", [Str("t")]) is Err({ code: Denied, .. }),
+  )
+  assert_true(s.dispatch_ordinal("tray", 0, []) is Err({ code: Denied, .. }))
+  assert_true(
+    s.dispatch_ordinal_with_output("tray", 0, [], None)
+    is Err({ code: Denied, .. }),
+  )
+  assert_true(
+    s.dispatch_with_output("tray", "create", [], None)
+    is Err({ code: Denied, .. }),
+  )
+
+  // SessionScope::child never escalates permissions.
+  let inherited = parent.child()
+  assert_eq(
+    inherited.allowed_caps,
+    Some(["origin", "clipboard", "files", "fs"]),
+  )
+  let narrowed = parent.child(allowed_caps=Some(["clipboard", "tray", "fs"]))
+  assert_eq(narrowed.allowed_caps, Some(["clipboard", "fs"]))
+  let open_parent = @CapSession.SessionScope::new(app_id="open.app")
+  assert_eq(open_parent.child().allowed_caps, None)
+  assert_eq(
+    open_parent.child(allowed_caps=Some(["origin"])).allowed_caps,
+    Some(["origin"]),
+  )
+
+  // files.readBytesInto rejects negative index or negative offset with BadArgs.
+  let dest = FixedArray::make(4, b'\x00')
+  let out_buf : @CapTable.OutputBuffer = {
+    byte_length: fn() { Ok(dest.length()) },
+    write: fn(data) {
+      for i = 0; i < data.length(); i = i + 1 {
+        dest[i] = data[i]
+      }
+      Ok(data.length())
+    },
+  }
+  assert_true(
+    s.dispatch_with_output(
+      "files",
+      "readBytesInto",
+      [Number(-1.0), Number(0.0), Undef],
+      Some(out_buf),
+    )
+    is Err({ code: BadArgs, .. }),
+  )
+  assert_true(
+    s.dispatch_with_output(
+      "files",
+      "readBytesInto",
+      [Number(0.0), Number(-1.0), Undef],
+      Some(out_buf),
+    )
+    is Err({ code: BadArgs, .. }),
+  )
+
+  // dispatch_with_output resolves op dynamically by name and honors OutputBuffer.
+  assert_eq(
+    s.dispatch("fs", "write", [Str("dyn.txt"), Str("hello-dyn")]),
+    Ok(Int(0)),
+  )
+  assert_eq(
+    s.dispatch_with_output(
+      "fs",
+      "readInto",
+      [Str("dyn.txt"), Number(6.0), Undef],
+      Some(out_buf),
+    ),
+    Ok(Str("{\"n\":3,\"size\":9,\"eof\":true}")),
+  )
+  assert_eq(Bytes::from_array(dest[:3]), b"dyn")
+  assert_true(
+    s.dispatch_with_output("fs", "noSuchOp", [], None)
+    is Err({ code: UnsupportedOp, .. }),
+  )
+  s.close()
+  assert_true(
+    s.dispatch_with_output("fs", "readInto", [], None)
+    is Err({ code: Closed, .. }),
+  )
+}
+
+///|
+test "CapSession::to_mbt_native_facades disambiguates case-variant namespace prefixes" {
+  let s = @CapSession.CapSession::empty()
+  let slot_a : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new("appLinks")
+  let slot_b : @CapMount.CapSlot[Unit] = @CapMount.CapSlot::new("app_links")
+  s.mount(
+    slot_a,
+    @CapMount.CapMount::new(
+      @CapTable.CapTable::new("appLinks", [
+        @CapTable.OpSpec::new("open", ret=Bool, fn(_, _) { Ok(Bool(true)) }),
+      ]),
+      make_host=fn() { () },
+    ),
+  )
+  s.mount(
+    slot_b,
+    @CapMount.CapMount::new(
+      @CapTable.CapTable::new("app_links", [
+        @CapTable.OpSpec::new("open", ret=Bool, fn(_, _) { Ok(Bool(true)) }),
+      ]),
+      make_host=fn() { () },
+    ),
+  )
+  let facades = s.to_mbt_native_facades()
+  assert_eq(facades.length(), 2)
+  assert_true(facades[0].1.contains("pub fn app_links_open("))
+  assert_true(facades[1].1.contains("pub fn app_links_2_open("))
   s.close()
 }

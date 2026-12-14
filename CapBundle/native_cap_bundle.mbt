@@ -34,6 +34,8 @@ pub(all) struct CoreCapHooks {
   has_pending : () -> Bool
   env_var : (String) -> String?
   sandbox_backend : (String) -> @sandbox.FsBackend
+  wake_fn : () -> Unit
+  kv_quota_bytes : Ref[Int32?]
 }
 
 ///|
@@ -48,12 +50,23 @@ pub fn CoreCapHooks::memory(
   let kv_mem : Map[String, String] = Map([])
   let sec_mem : Map[String, String] = Map([])
   let clip_mem : Ref[String] = { val: "", }
+  let kv_quota_bytes : Ref[Int32?] = { val: None, }
   {
     clipboard_read: fn() { clip_mem.val },
     clipboard_write: fn(s) { clip_mem.val = s },
     kv_get: fn(k) { kv_mem.get(k) },
-    kv_set: fn(k, v) { kv_mem.set(k, v) },
-    kv_remove: fn(k) { ignore(kv_mem.remove(k)) },
+    kv_set: fn(k, v) {
+      kv_mem.set(k, v)
+      if !k.has_prefix("defaults:") {
+        kv_quota_bytes.val = None
+      }
+    },
+    kv_remove: fn(k) {
+      ignore(kv_mem.remove(k))
+      if !k.has_prefix("defaults:") {
+        kv_quota_bytes.val = None
+      }
+    },
     secret_get: fn(k) { sec_mem.get(k) },
     secret_set: fn(k, v) {
       sec_mem.set(k, v)
@@ -82,6 +95,8 @@ pub fn CoreCapHooks::memory(
         @sandbox.native_jailed_fs_backend(root_dir)
       }
     },
+    wake_fn: fn() { () },
+    kv_quota_bytes,
   }
 }
 
@@ -153,6 +168,11 @@ pub(all) struct NativeCapBundle {
   net_io : &NetIoDriver?
   file_panel : &FilePanelDriver?
   file_panel_factory : ((() -> Unit) -> &FilePanelDriver)?
+  service_async_results : Map[String, String]
+  service_async_order : Array[String]
+  service_stream_events : Map[String, Array[String]]
+  service_stream_dropped : Map[String, Int32]
+  next_service_req_id : Ref[Int32]
 }
 
 ///|
@@ -344,6 +364,11 @@ pub fn NativeCapBundle::new(
     net_io,
     file_panel,
     file_panel_factory,
+    service_async_results: Map([]),
+    service_async_order: [],
+    service_stream_events: Map([]),
+    service_stream_dropped: Map([]),
+    next_service_req_id: { val: 1, },
   }
 }
 
@@ -447,6 +472,11 @@ pub fn NativeCapBundle::memory(
     net_io: None,
     file_panel: None,
     file_panel_factory: None,
+    service_async_results: Map([]),
+    service_async_order: [],
+    service_stream_events: Map([]),
+    service_stream_dropped: Map([]),
+    next_service_req_id: { val: 1, },
   }
 }
 

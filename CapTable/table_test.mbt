@@ -787,7 +787,7 @@ test "CapTable::to_mbt_native_facade emits pure-MoonBit CapSession wrappers for 
   )
   assert_true(
     facade.contains(
-      "session.dispatch_ordinal_with_output(\"com.acme.native\", 1, __args, Some(__out_buf))",
+      "session.dispatch_with_output(\"com.acme.native\", \"seekRead\", __args, Some(__out_buf))",
     ),
   )
   assert_true(facade.contains("Undef | Null => Ok(None)"))
@@ -804,4 +804,51 @@ test "CapTable::to_mbt_native_facade emits pure-MoonBit CapSession wrappers for 
   assert_true(
     facade.contains("session.subscribe_ns(\"com.acme.native\", \"tick\""),
   )
+}
+
+///|
+test "mbt_facade escapes reserved MoonBit idents, deduplicates case-variants, and narrows dts output_arg" {
+  let t : @CapTable.CapTable[Unit] = @CapTable.CapTable::new("files.probe", [
+    @CapTable.OpSpec::new(
+      "readBytesInto",
+      args=[
+        ("true", Int),
+        ("false", Bool),
+        ("noraise", Str),
+        ("lexmatch", Str),
+        ("virtual", Str),
+        ("declare", Str),
+        ("self", Str),
+        ("using", Str),
+        ("offset", Int53),
+        ("dest", Bytes),
+      ],
+      ret=Int,
+      output_arg=9,
+      fn(_, _) { Ok(Int(0)) },
+    ),
+    @CapTable.OpSpec::new("readFile", ret=Str, fn(_, _) { Ok(Str("")) }),
+    @CapTable.OpSpec::new("read_file", ret=Str, fn(_, _) { Ok(Str("")) }),
+  ])
+  let native_facade = t.to_mbt_native_facade()
+  for
+    kw in [
+      "true_", "false_", "noraise_", "lexmatch_", "virtual_", "declare_", "self_",
+      "using_",
+    ] {
+    assert_true(native_facade.contains("\{kw} : "))
+  }
+  assert_true(native_facade.contains("pub fn files__probe_read_file("))
+  assert_true(native_facade.contains("pub fn files__probe_read_file_2("))
+  let js_facade = t.to_mbt_js_facade()
+  assert_true(
+    js_facade.contains("pub extern \"js\" fn files__probe_read_file("),
+  )
+  assert_true(
+    js_facade.contains("pub extern \"js\" fn files__probe_read_file_2("),
+  )
+  let dts = t.to_dts()
+  assert_true(dts.contains("dest: Uint8Array): number;"))
+  assert_false(dts.contains("dest: ArrayBufferView | ArrayBuffer"))
+  assert_true(dts.contains("@param offset Safe 53-bit integer"))
 }

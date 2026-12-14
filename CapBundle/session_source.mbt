@@ -29,6 +29,17 @@ impl KvStorageDriver for CoreHooksKvAdapter with fn kv_clear(self) {
     (self.core.kv_remove)(k)
   }
   self.keys.clear()
+  self.core.kv_quota_bytes.val = None
+}
+
+///|
+fn is_ecosystem_service_allowed(
+  allowlist : Array[String],
+  srv : String,
+) -> Bool {
+  allowlist.contains(srv) ||
+  allowlist.contains("ecosystem." + srv) ||
+  allowlist.contains("ecosystem.*")
 }
 
 ///|
@@ -162,6 +173,7 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
     get_cpu_count=fn() {
       session.effective_cpu_count((self.core.sys_info)().cpu_count)
     },
+    quota_bytes=self.core.kv_quota_bytes,
   )
   session.mount(
     @CapSession.origin_slot,
@@ -203,13 +215,36 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
       @CapSession.files_cap_mount(driver=Some(fp_driver)),
     )
   }
+  let (eco_fallback, eco_names) : (
+    ((String, String, String) -> String)?,
+    Array[String],
+  ) = match scope.allowed_caps {
+    None =>
+      (
+        Some(fn(srv, op, payload) { self.dispatch_service_op(srv, op, payload) }),
+        NativeCapBundle::service_names(),
+      )
+    Some(allowlist) => {
+      let allowed = allowlist.copy()
+      let names = NativeCapBundle::service_names().filter(fn(srv) {
+        is_ecosystem_service_allowed(allowed, srv)
+      })
+      (
+        Some(fn(srv, op, payload) {
+          if !is_ecosystem_service_allowed(allowed, srv) {
+            return @CapSession.ecosystem_error_json("permission_denied")
+          }
+          self.dispatch_service_op(srv, op, payload)
+        }),
+        names,
+      )
+    }
+  }
   session.mount(
     @CapSession.ecosystem_slot,
     @CapSession.ecosystem_cap_mount(
-      fallback=Some(fn(srv, op, payload) {
-        self.dispatch_service_op(srv, op, payload)
-      }),
-      fallback_names=NativeCapBundle::service_names(),
+      fallback=eco_fallback,
+      fallback_names=eco_names,
     ),
   )
 }
