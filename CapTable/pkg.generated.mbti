@@ -63,10 +63,11 @@ pub(all) struct EventSpec {
   buffer : Int32
   survives_reload : Bool
   poll_op : String?
+  raw_payload : Bool
   doc : String
 }
 pub fn EventSpec::helper_name(Self) -> String
-pub fn EventSpec::new(String, TypeDesc, kind? : EventKind, buffer? : Int32, survives_reload? : Bool, poll_op? : String?, doc? : String) -> Self
+pub fn EventSpec::new(String, TypeDesc, kind? : EventKind, buffer? : Int32, survives_reload? : Bool, poll_op? : String?, raw_payload? : Bool, doc? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Field {

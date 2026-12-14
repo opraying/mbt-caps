@@ -62,6 +62,8 @@ pub(all) struct EventSpec {
   buffer : Int32
   survives_reload : Bool
   poll_op : String?
+  /// When true, bridges emit string payloads verbatim without wrapping in a JSON-array batch.
+  raw_payload : Bool
   doc : String
 }
 
@@ -73,9 +75,10 @@ pub fn EventSpec::new(
   buffer~ : Int32 = 256,
   survives_reload~ : Bool = false,
   poll_op~ : String? = None,
+  raw_payload~ : Bool = false,
   doc~ : String = "",
 ) -> EventSpec {
-  { channel, kind, payload, buffer, survives_reload, poll_op, doc, }
+  { channel, kind, payload, buffer, survives_reload, poll_op, raw_payload, doc, }
 }
 
 ///|

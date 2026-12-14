@@ -673,3 +673,315 @@ test "CapSession mounts fs, sys, locale, device, and audio slots with runtime_ap
   assert_eq(s.dispatch("audio", "getState", [Number(live.to_double())]), Ok(Int(-1)))
   s.close()
 }
+
+///|
+priv struct SessionMockTransport {
+  kv : Map[String, String]
+  secrets : Map[String, String]
+  net_polled : Ref[Bool]
+  io_polled : Ref[Bool]
+  panel_done : Ref[String?]
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_get(
+  self,
+  k,
+) {
+  self.kv.get(k)
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_set(
+  self,
+  k,
+  v,
+) {
+  self.kv.set(k, v)
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_remove(
+  self,
+  k,
+) {
+  self.kv.remove(k)
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_clear(
+  self,
+) {
+  self.kv.clear()
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn kv_keys(self) {
+  let out : Array[String] = []
+  self.kv.each(fn(k, _) { out.push(k) })
+  out
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_get(
+  self,
+  k,
+) {
+  Ok(self.secrets.get(k))
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_set(
+  self,
+  k,
+  v,
+) {
+  self.secrets.set(k, v)
+  Ok(())
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn secret_delete(
+  self,
+  k,
+) {
+  let had = self.secrets.contains(k)
+  self.secrets.remove(k)
+  Ok(had)
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_start(
+  _self,
+  _m,
+  _b,
+) {
+  7
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_poll(
+  self,
+) {
+  if self.net_polled.val {
+    None
+  } else {
+    self.net_polled.val = true
+    Some("[{\"id\":7,\"status\":200}]")
+  }
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_take_buffer(
+  _self,
+  id,
+) {
+  if id == 7 {
+    Some(b"NET-OK")
+  } else {
+    None
+  }
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_cancel(
+  _self,
+  _h,
+) {
+  ()
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn net_last_error(
+  _self,
+) {
+  ""
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn has_pending_io(
+  _self,
+) {
+  false
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_open(
+  _self,
+  _k,
+  _u,
+  _m,
+) {
+  3
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_send_text(
+  _self,
+  _h,
+  _t,
+) {
+  ()
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_send_bytes(
+  _self,
+  _h,
+  _b,
+) {
+  ()
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_close(
+  _self,
+  _h,
+  _c,
+  _r,
+) {
+  ()
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_poll(
+  self,
+) {
+  if self.io_polled.val {
+    None
+  } else {
+    self.io_polled.val = true
+    Some("[{\"h\":3,\"bytesId\":9}]")
+  }
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_consume(
+  _self,
+  _r,
+) {
+  ()
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn io_bytes(
+  _self,
+  id,
+) {
+  if id == 9 {
+    Some(b"IO-OK")
+  } else {
+    None
+  }
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_open(
+  _self,
+  _m,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_save(
+  _self,
+  _m,
+) {
+  "{\"opened\":true}"
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_info(
+  _self,
+) {
+  "ready"
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_read_bytes(
+  _self,
+  _i,
+  _o,
+  _l,
+) {
+  b"FILE"
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_write(
+  _self,
+  _i,
+  _o,
+  _s,
+) {
+  4
+}
+
+///|
+impl @CapBundle.CoreCapTransport for SessionMockTransport with fn file_panel_poll_done(
+  self,
+) {
+  let out = self.panel_done.val
+  self.panel_done.val = None
+  out
+}
+
+///|
+test "CapSession mounts origin, defaults, secrets, net, io, files, and ecosystem across 23 built-in namespaces" {
+  let transport : SessionMockTransport = {
+    kv: Map([]),
+    secrets: Map([]),
+    net_polled: { val: false, },
+    io_polled: { val: false, },
+    panel_done: { val: Some("ready"), },
+  }
+  let base = @CapBundle.NativeCapBundle::memory()
+  let bundle : @CapBundle.NativeCapBundle = { ..base, transport: Some(transport), }
+  let s = @CapSession.CapSession::new(bundle)
+  assert_eq(s.mounts().length(), 23)
+  let dts = s.to_host_caps_dts()
+  for
+    ns in [
+      "origin", "defaults", "secrets", "net", "io", "files", "ecosystem",
+    ] {
+    assert_true(dts.contains("export declare namespace \{ns} {"))
+  }
+
+  // Origin & defaults share KV + runtime app_id / cpu_count
+  s.set_runtime_app_id(Some("app.wave15"))
+  s.set_runtime_cpu_count(Some(fn() { 8 }))
+  assert_eq(s.dispatch("origin", "set", [Str("k"), Str("v")]), Ok(Void))
+  assert_eq(s.dispatch("origin", "get", [Str("k")]), Ok(Str("v")))
+  assert_eq(s.dispatch("defaults", "set", [Str("theme"), Str("dark")]), Ok(Str("dark")))
+  assert_eq(s.dispatch("defaults", "get", [Str("theme")]), Ok(Str("dark")))
+  match s.dispatch("origin", "info", []) {
+    Ok(Str(j)) => assert_true(j.contains("app.wave15") && j.contains("\"cores\":8"))
+    _ => fail("expected origin info json")
+  }
+  let big = "a".repeat(5 * 1024 * 1024 + 10)
+  assert_true(
+    s.dispatch("origin", "set", [Str("big"), Str(big)]) is Err({ code: Internal, .. }),
+  )
+
+  // Secrets, net, io, files (including eager filePanel raw event), ecosystem
+  assert_eq(s.dispatch("secrets", "set", [Str("tok"), Str("s3cr3t")]), Ok(Bool(true)))
+  assert_eq(s.dispatch("secrets", "get", [Str("tok")]), Ok(Str("s3cr3t")))
+  assert_true(s.dispatch("net", "pollPacket", []) is Ok(ExternalBytes(_)))
+  assert_true(s.dispatch("io", "pollPacket", []) is Ok(ExternalBytes(_)))
+  let panel_events : Array[String] = []
+  let unsub = s.subscribe("filePanel", fn(pl) { panel_events.push(pl.stringify()) })
+  ignore(s.pump_subscribers())
+  assert_eq(panel_events, ["\"ready\""])
+  unsub()
+  assert_true(s.dispatch("ecosystem", "dispatch", [Str("unknown"), Str("op"), Str("{}")]) is Ok(Str(_)))
+
+  let _ = s.host(@CapSession.origin_slot).unwrap()
+  let _ = s.host(@CapSession.defaults_slot).unwrap()
+  let _ = s.host(@CapSession.secrets_slot).unwrap()
+  let _ = s.host(@CapSession.net_slot).unwrap()
+  let _ = s.host(@CapSession.io_slot).unwrap()
+  let _ = s.host(@CapSession.files_slot).unwrap()
+  let _ = s.host(@CapSession.ecosystem_slot).unwrap()
+  s.close()
+}

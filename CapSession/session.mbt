@@ -93,6 +93,46 @@ pub let audio_slot : @CapMount.CapSlot[@Audio.AudioCapHost] = @CapMount.CapSlot:
 )
 
 ///|
+/// Built-in typed slot for the per-session `origin` KV/lock/info host.
+pub let origin_slot : @CapMount.CapSlot[OriginCapHost] = @CapMount.CapSlot::new(
+  "origin",
+)
+
+///|
+/// Built-in typed slot for the per-session `defaults` preferences host.
+pub let defaults_slot : @CapMount.CapSlot[OriginCapHost] = @CapMount.CapSlot::new(
+  "defaults",
+)
+
+///|
+/// Built-in typed slot for the per-session `secrets` keychain host.
+pub let secrets_slot : @CapMount.CapSlot[SecretsCapHost] = @CapMount.CapSlot::new(
+  "secrets",
+)
+
+///|
+/// Built-in typed slot for the per-session `net` HTTP transport host.
+pub let net_slot : @CapMount.CapSlot[NetCapHost] = @CapMount.CapSlot::new(
+  "net",
+)
+
+///|
+/// Built-in typed slot for the per-session `io` socket transport host.
+pub let io_slot : @CapMount.CapSlot[IoCapHost] = @CapMount.CapSlot::new("io")
+
+///|
+/// Built-in typed slot for the per-session `files` file panel host.
+pub let files_slot : @CapMount.CapSlot[FilesCapHost] = @CapMount.CapSlot::new(
+  "files",
+)
+
+///|
+/// Built-in typed slot for the per-session `ecosystem` unified service dispatcher.
+pub let ecosystem_slot : @CapMount.CapSlot[EcosystemCapHost] = @CapMount.CapSlot::new(
+  "ecosystem",
+)
+
+///|
 /// Event emitted by `CapSession::pump`, qualified by capability namespace.
 #derive(Eq, Debug)
 pub(all) struct NamespacedCapEvent {
@@ -220,6 +260,7 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 pub struct CapSession {
   priv scope : SessionScope
   priv mut runtime_app_id : String?
+  priv mut runtime_cpu_count : (() -> Int32)?
   priv mut primary_window : PrimaryWindowHooks?
   priv mut fallback_dimensions : (() -> (Double, Double, Double))?
   priv wake_fn : Ref[() -> Unit]
@@ -254,6 +295,7 @@ pub fn CapSession::new(
   let self : CapSession = {
     scope: session_scope,
     runtime_app_id: None,
+    runtime_cpu_count: None,
     primary_window: session_scope.primary_window,
     fallback_dimensions: None,
     wake_fn: Ref(session_scope.wake),
@@ -387,6 +429,31 @@ pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
       audio_codec=Some(self.bundle.audio_codec),
       audio_input=Some(self.bundle.audio_input),
       permission_driver=Some(self.bundle.permissions),
+    ),
+  )
+  let origin_host = OriginCapHost::new(
+    transport=self.bundle.transport,
+    core=self.bundle.core,
+    get_app_id~,
+    get_cpu_count=fn() {
+      match self.runtime_cpu_count {
+        Some(f) => f()
+        None => (self.bundle.core.sys_info)().cpu_count.max(1)
+      }
+    },
+  )
+  self.mount(origin_slot, origin_cap_mount(host=origin_host))
+  self.mount(defaults_slot, defaults_cap_mount(host=origin_host))
+  self.mount(secrets_slot, secrets_cap_mount(transport=self.bundle.transport))
+  self.mount(net_slot, net_cap_mount(transport=self.bundle.transport))
+  self.mount(io_slot, io_cap_mount(transport=self.bundle.transport))
+  self.mount(files_slot, files_cap_mount(transport=self.bundle.transport))
+  self.mount(
+    ecosystem_slot,
+    ecosystem_cap_mount(
+      fallback=Some(fn(srv, op, payload) {
+        self.bundle.dispatch_service_op(srv, op, payload)
+      }),
     ),
   )
 }
@@ -1119,12 +1186,21 @@ pub fn CapSession::set_fallback_dimensions(
 }
 
 ///|
-/// Override or clear the runtime `app_id` used for device identity hashing.
+/// Override or clear the runtime `app_id` used for device identity hashing and `origin.info()`.
 pub fn CapSession::set_runtime_app_id(
   self : CapSession,
   app_id : String?,
 ) -> Unit {
   self.runtime_app_id = app_id
+}
+
+///|
+/// Provide or clear a live runtime CPU count reader used by `origin.info()`.
+pub fn CapSession::set_runtime_cpu_count(
+  self : CapSession,
+  f : (() -> Int32)?,
+) -> Unit {
+  self.runtime_cpu_count = f
 }
 
 ///|

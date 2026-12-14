@@ -594,4 +594,6 @@ test "TypeDesc::BytesOrStr and OpSpec::variadic_tail validate runtime args and e
     facade.contains("pub extern \"js\" fn var__test_query(sql : String, rest : Array[Bytes]) -> Int32"),
   )
   assert_true(facade.contains("...__rest.map((__b) => new Uint8Array(__b))"))
+  assert_false(@CapTable.EventSpec::new("tick", Str).raw_payload)
+  assert_true(@CapTable.EventSpec::new("filePanel", Str, raw_payload=true).raw_payload)
 }
