@@ -454,6 +454,7 @@ pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
       fallback=Some(fn(srv, op, payload) {
         self.bundle.dispatch_service_op(srv, op, payload)
       }),
+      fallback_names=@CapBundle.NativeCapBundle::service_names(),
     ),
   )
 }

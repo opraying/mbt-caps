@@ -69,11 +69,13 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
   let out_buf : @cap_table.OutputBuffer = {
     byte_length: fn() { Ok(dest.length()) },
     write: fn(data) {
-      let n = if data.length() > dest.length() { dest.length() } else { data.length() }
-      for i = 0; i < n; i = i + 1 {
+      if data.length() > dest.length() {
+        return Err("output buffer overflow")
+      }
+      for i = 0; i < data.length(); i = i + 1 {
         dest[i] = data[i]
       }
-      Ok(n)
+      Ok(data.length())
     },
   }
   assert_eq(
@@ -103,6 +105,27 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
     Ok(Str(json)) => assert_true(json.contains("\"error\""))
     _ => fail("expected error json for missing file")
   }
+  match
+    (erased.dispatch_ordinal_with_output)(
+      ord,
+      [Str("erased/a.txt"), Number(-1.0), Undef],
+      Some(out_buf),
+    ) {
+    Ok(Str(json)) => assert_true(json.contains("invalid offset"))
+    _ => fail("expected invalid offset error json")
+  }
+  assert_eq(
+    (erased.dispatch_ordinal_with_output)(
+      ord,
+      [Str("erased/a.txt"), Number(3000000000.0), Undef],
+      Some(out_buf),
+    ),
+    Ok(Str("{\"n\":0,\"size\":8,\"eof\":true}")),
+  )
+  assert_eq(
+    inst.dispatch("readBytes", [Str("notes/a.txt"), Number(5.0), Number(2147483647.0)]),
+    Ok(ExternalBytes(b"-fs")),
+  )
   (erased.close)()
   inst.close()
 }

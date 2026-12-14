@@ -1,15 +1,24 @@
 ///|
 /// Host-provided mutable destination byte buffer for ops declaring `output_arg`.
+/// `write(data)` MUST return `Err(...)` (writing 0 bytes) when `data.length()`
+/// exceeds `byte_length()`, matching native engine JSI output buffer bounds.
 pub(all) struct OutputBuffer {
   byte_length : () -> Result[Int32, String]
   write : (Bytes) -> Result[Int32, String]
 }
 
 ///|
+priv struct ActiveJsonCache {
+  args_len : Int32
+  raw_texts : Array[String?]
+  parsed : Array[Json?]
+}
+
+///|
 let active_output_buf : Ref[OutputBuffer?] = Ref(None)
 
 ///|
-let active_parsed_json : Ref[Array[Json?]?] = Ref(None)
+let active_parsed_json : Ref[ActiveJsonCache?] = Ref(None)
 
 ///|
 /// Return the currently scoped `OutputBuffer` inside a `dispatch_ordinal_with_output` call.
@@ -52,6 +61,11 @@ pub fn[H] OpSpec::new(
     @HostValue.HostError,
   ],
 ) -> OpSpec[H] {
+  if output_arg >= 0 && output_arg >= args.length() {
+    abort(
+      "OpSpec::new(\{name}): output_arg \{output_arg} out of range for \{args.length()} args",
+    )
+  }
   { name, args, variadic_tail, ret, doc, hidden, output_arg, handler, }
 }
 
@@ -220,6 +234,7 @@ pub fn[H] CapTable::check_args(
   self : CapTable[H],
   op : String,
   args : Array[@HostValue.HostArg],
+  has_output~ : Bool = false,
 ) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
   match self.find(op) {
     Some(spec) =>
@@ -231,6 +246,8 @@ pub fn[H] CapTable::check_args(
           spec.variadic_tail,
           args,
           self.types,
+          output_arg=spec.output_arg,
+          has_output~,
         ) {
         Ok((checked, _)) => Ok(checked)
         Err(e) => Err(e)
@@ -350,7 +367,7 @@ fn check_op_args(
   types : Array[NamedType],
   output_arg~ : Int32 = -1,
   has_output~ : Bool = false,
-) -> Result[(Array[@HostValue.HostArg], Array[Json?]?), @HostValue.HostError] {
+) -> Result[(Array[@HostValue.HostArg], ActiveJsonCache?), @HostValue.HostError] {
   let n = params.length()
   if variadic_tail is None && args.length() > n {
     return Err(
@@ -363,20 +380,29 @@ fn check_op_args(
     return Ok((args, None))
   }
   let mut copied : Array[@HostValue.HostArg]? = None
+  let mut raw_slots : Array[String?]? = None
   let mut parsed_slots : Array[Json?]? = None
-  let record_parsed = fn(idx : Int32, pj : Json?) {
+  let record_parsed = fn(idx : Int32, v : @HostValue.HostArg, pj : Json?) {
     if pj is Some(_) {
-      let slots = match parsed_slots {
-        Some(s) => s
-        None => {
+      let raw = match v {
+        Str(s) => s
+        _ => return
+      }
+      let (raws, slots) = match (raw_slots, parsed_slots) {
+        (Some(r), Some(s)) => (r, s)
+        _ => {
+          let r : Array[String?] = []
           let s : Array[Json?] = []
+          raw_slots = Some(r)
           parsed_slots = Some(s)
-          s
+          (r, s)
         }
       }
       while slots.length() <= idx {
+        raws.push(None)
         slots.push(None)
       }
+      raws[idx] = Some(raw)
       slots[idx] = pj
     }
   }
@@ -398,7 +424,7 @@ fn check_op_args(
     }
     match check_arg(ty, arg, types) {
       Ok((v, pj)) => {
-        record_parsed(i, pj)
+        record_parsed(i, v, pj)
         match copied {
           Some(out) => out.push(v)
           None =>
@@ -425,7 +451,7 @@ fn check_op_args(
       let arg = args[k]
       match check_arg(tail_ty, arg, types) {
         Ok((v, pj)) => {
-          record_parsed(k, pj)
+          record_parsed(k, v, pj)
           match copied {
             Some(out) => out.push(v)
             None =>
@@ -448,10 +474,16 @@ fn check_op_args(
       }
     }
   }
-  match copied {
-    Some(out) => Ok((out, parsed_slots))
-    None => Ok((args, parsed_slots))
+  let final_args = match copied {
+    Some(out) => out
+    None => args
   }
+  let cache = match (raw_slots, parsed_slots) {
+    (Some(raws), Some(parsed)) =>
+      Some({ args_len: final_args.length(), raw_texts: raws, parsed })
+    _ => None
+  }
+  Ok((final_args, cache))
 }
 
 ///|
@@ -555,18 +587,20 @@ pub fn arg_opt_str(
 /// The checked structured argument at `index` (JSON text) parsed, `Null`
 /// when absent.
 pub fn arg_json(args : ArrayView[@HostValue.HostArg], index : Int32) -> Json {
-  match active_parsed_json.val {
-    Some(slots) =>
-      if index >= 0 && index < slots.length() {
-        match slots[index] {
-          Some(parsed) => return parsed
-          None => ()
+  match arg_opt_str(args, index) {
+    Some(text) => {
+      if active_parsed_json.val is Some(cache) &&
+        args.length() == cache.args_len &&
+        index >= 0 &&
+        index < cache.parsed.length() {
+        if (cache.raw_texts[index], cache.parsed[index])
+          is (Some(raw), Some(parsed)) &&
+          physical_equal(text, raw) {
+          return parsed
         }
       }
-    None => ()
-  }
-  match arg_opt_str(args, index) {
-    Some(text) => @json.parse(text) catch { _ => Json::null() }
+      @json.parse(text) catch { _ => Json::null() }
+    }
     None => Json::null()
   }
 }

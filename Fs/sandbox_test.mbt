@@ -150,14 +150,17 @@ test "FsMode Sandboxed vs Direct vs Memory and direct_fs_backend" {
   assert_true(mem_host.normalize_path("/etc/passwd") is Err(_))
 
   let store : Map[String, Bytes] = Map([])
+  let read_all_calls = Ref(0)
   let mock_disk : @sandbox.FsDiskOps = {
     ensure_dir: fn(_) { true },
     read_all: fn(p) {
+      read_all_calls.val += 1
       match store.get(p) {
         Some(b) => Ok(b)
         None => Err("not found")
       }
     },
+    read_at: None,
     write_all: fn(p, b) {
       store.set(p, b)
       Ok(())
@@ -191,14 +194,35 @@ test "FsMode Sandboxed vs Direct vs Memory and direct_fs_backend" {
     Ok("/abs/path/a.txt"),
   )
   assert_eq(direct_host.write("/abs/path/a.txt", b"hello", 0), 0)
-  match direct_host.read_chunk("/abs/path/a.txt", 0, 16) {
+  match direct_host.read_chunk("/abs/path/a.txt", 0L, 16) {
     Ok((data, total, eof)) => {
       assert_eq(data, b"hello")
-      assert_eq(total, 5)
+      assert_eq(total, 5L)
       assert_true(eof)
     }
     Err(e) => fail(e)
   }
+  let zero_base = read_all_calls.val
+  assert_eq(
+    direct_host.read_chunk("/abs/path/a.txt", 0L, 0),
+    Ok((b"", 5L, false)),
+  )
+  assert_eq(read_all_calls.val, zero_base)
+  let paged_disk : @sandbox.FsDiskOps = {
+    ..mock_disk,
+    read_at: Some(fn(p, off, max) {
+      let full = store.get(p).unwrap()
+      let s = off.to_int()
+      let e = if s + max > full.length() { full.length() } else { s + max }
+      Ok((full[s:e].to_owned(), full.length().to_int64()))
+    }),
+  }
+  let paged_host = @sandbox.SessionFsHost::new_direct(paged_disk)
+  assert_eq(
+    paged_host.read_chunk("/abs/path/a.txt", 1L, 3),
+    Ok((b"ell", 5L, false)),
+  )
+  assert_eq(read_all_calls.val, zero_base)
 
   let backend = @sandbox.direct_fs_backend(mock_disk)
   assert_true((backend.exists)("/abs/path/a.txt"))

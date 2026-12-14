@@ -604,16 +604,24 @@ test "CapTable caches validated Json parse and scopes OutputBuffer across dispat
   let out_buf : @CapTable.OutputBuffer = {
     byte_length: fn() { Ok(out_storage.length()) },
     write: fn(data) {
-      let n = if data.length() > out_storage.length() {
-        out_storage.length()
-      } else {
-        data.length()
+      if data.length() > out_storage.length() {
+        return Err("output buffer overflow")
       }
-      for i = 0; i < n; i = i + 1 {
+      for i = 0; i < data.length(); i = i + 1 {
         out_storage[i] = data[i]
       }
-      Ok(n)
+      Ok(data.length())
     },
+  }
+  let json_k = fn(j : Json) {
+    match j {
+      Object(m) =>
+        match m.get("k") {
+          Some(String(v)) => v
+          _ => "missing"
+        }
+      _ => "bad"
+    }
   }
   let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
     "buf.test",
@@ -621,16 +629,14 @@ test "CapTable caches validated Json parse and scopes OutputBuffer across dispat
       @CapTable.OpSpec::new(
         "echoJson",
         args=[("payload", Record([@CapTable.Field::new("k", Str)]))],
+        variadic_tail=Some(Str),
         ret=Str,
         fn(_, args) {
-          match @CapTable.arg_json(args, 0) {
-            Object(m) =>
-              match m.get("k") {
-                Some(String(v)) => Ok(Str(v))
-                _ => Ok(Str("missing"))
-              }
-            _ => Ok(Str("bad"))
-          }
+          let main_k = json_k(@CapTable.arg_json(args, 0))
+          let sub_k = json_k(@CapTable.arg_json(args[1:], 0))
+          let local_args : Array[@HostValue.HostArg] = [Str("{\"k\":\"other\"}"), Undef]
+          let local_k = json_k(@CapTable.arg_json(local_args[:], 0))
+          Ok(Str("\{main_k}|\{sub_k}|\{local_k}"))
         },
       ),
       @CapTable.OpSpec::new(
@@ -652,7 +658,14 @@ test "CapTable caches validated Json parse and scopes OutputBuffer across dispat
     ],
   )
   let h = Ref(0)
-  assert_eq(t.dispatch(h, "echoJson", [Str("{\"k\":\"reused\"}")]), Ok(Str("reused")))
+  assert_eq(
+    t.dispatch(h, "echoJson", [Str("{\"k\":\"reused\"}"), Str("{\"k\":\"tail\"}")]),
+    Ok(Str("reused|tail|other")),
+  )
+  assert_true(t.check_args("fill", [Undef], has_output=true) is Ok(_))
+  assert_true(
+    t.check_args("fill", [Undef], has_output=false) is Err({ code: BadArgs, .. }),
+  )
   assert_true(@CapTable.active_output_buffer() is None)
   assert_eq(
     t.dispatch_ordinal_with_output(h, 1, [Undef], Some(out_buf)),

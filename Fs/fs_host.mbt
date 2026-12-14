@@ -7,11 +7,26 @@
 pub(all) struct FsDiskOps {
   ensure_dir : (String) -> Bool
   read_all : (String) -> Result[Bytes, String]
+  read_at : ((String, Int64, Int32) -> Result[(Bytes, Int64), String])?
   write_all : (String, Bytes) -> Result[Unit, String]
   stat : (String) -> (Bool, Int64, Int64)?
   list : ((String) -> Result[Array[(String, Bool)], String])?
   remove : (String, Bool) -> Result[Unit, String]
   rename : (String, String) -> Result[Unit, String]
+}
+
+///|
+pub fn FsDiskOps::new(
+  ensure_dir~ : (String) -> Bool,
+  read_all~ : (String) -> Result[Bytes, String],
+  write_all~ : (String, Bytes) -> Result[Unit, String],
+  stat~ : (String) -> (Bool, Int64, Int64)?,
+  remove~ : (String, Bool) -> Result[Unit, String],
+  rename~ : (String, String) -> Result[Unit, String],
+  list~ : ((String) -> Result[Array[(String, Bool)], String])? = None,
+  read_at~ : ((String, Int64, Int32) -> Result[(Bytes, Int64), String])? = None,
+) -> FsDiskOps {
+  { ensure_dir, read_all, read_at, write_all, stat, list, remove, rename, }
 }
 
 ///|
@@ -494,12 +509,38 @@ pub fn SessionFsHost::mkdir(self : SessionFsHost, raw : String) -> Int32 {
 }
 
 ///|
+fn slice_chunk_bounds(
+  full : Bytes,
+  offset : Int64,
+  max : Int32,
+) -> (Bytes, Int64, Bool) {
+  let total = full.length().to_int64()
+  if offset >= total {
+    return (b"", total, true)
+  }
+  if max == 0 {
+    return (b"", total, false)
+  }
+  let start = offset.to_int()
+  let avail = full.length() - start
+  let take = if max < avail { max } else { avail }
+  let end = start + take
+  (full[start:end].to_owned(), total, end.to_int64() >= total)
+}
+
+///|
 pub fn SessionFsHost::read_chunk(
   self : SessionFsHost,
   raw : String,
-  offset : Int32,
+  offset : Int64,
   max : Int32,
-) -> Result[(Bytes, Int32, Bool), String] {
+) -> Result[(Bytes, Int64, Bool), String] {
+  if offset < 0L {
+    return Err("invalid offset")
+  }
+  if max < 0 {
+    return Err("invalid maxBytes")
+  }
   let rel = match self.normalize_path(raw) {
     Ok(r) if r != "" => r
     Ok(_) => return Err("not found")
@@ -509,33 +550,38 @@ pub fn SessionFsHost::read_chunk(
     Ok(p) => p
     Err(e) => return Err(e)
   }
-  let full : Bytes = match (dp_opt, self.disk) {
-    (Some(dp), Some(ops)) =>
-      match (ops.read_all)(dp) {
+  match (dp_opt, self.disk) {
+    (Some(dp), Some(ops)) => {
+      if max == 0 {
+        return match (ops.stat)(dp) {
+          Some((true, _, _)) => Err("is a directory")
+          Some((false, total, _)) => Ok((b"", total, offset >= total))
+          None => Err("not found")
+        }
+      }
+      if ops.read_at is Some(read_at_fn) {
+        return match read_at_fn(dp, offset, max) {
+          Ok((slice, total)) =>
+            Ok((slice, total, offset + slice.length().to_int64() >= total))
+          Err(e) => Err(e)
+        }
+      }
+      let full = match (ops.read_all)(dp) {
         Ok(b) => b
         Err(e) => return Err(e)
       }
+      Ok(slice_chunk_bounds(full, offset, max))
+    }
     _ => {
       if self.mem_dirs.contains(rel) {
         return Err("is a directory")
       }
       match self.mem_files.get(rel) {
-        Some(b) => b
-        None => return Err("not found")
+        Some(full) => Ok(slice_chunk_bounds(full, offset, max))
+        None => Err("not found")
       }
     }
   }
-  let total = full.length()
-  let start = if offset < 0 {
-    0
-  } else if offset > total {
-    total
-  } else {
-    offset
-  }
-  let cap = if max < 0 { 0 } else { max }
-  let end = if start + cap > total { total } else { start + cap }
-  Ok((full[start:end].to_owned(), total, end >= total))
 }
 
 ///|
@@ -592,7 +638,7 @@ pub fn SessionFsHost::write(
     }
     Bytes::from_array(arr[:])
   } else if mode == 1 {
-    match self.read_chunk(rel, 0, 16 * 1048576) {
+    match self.read_chunk(rel, 0L, 16 * 1048576) {
       Ok((prev, _, _)) => prev + data
       Err(_) => data
     }

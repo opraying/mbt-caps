@@ -43,7 +43,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         ret=Str,
         fn(h, args) {
           let p = @HostValue.arg_str(args, 0)
-          let off = @cap_table.arg_int64(args, 1).to_int()
+          let off = @cap_table.arg_int64(args, 1)
           let max = @cap_table.arg_int(args, 2)
           match h.read_chunk(p, off, max) {
             Ok((slice, total, eof)) =>
@@ -68,7 +68,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         ret=Bytes,
         fn(h, args) {
           let p = @HostValue.arg_str(args, 0)
-          let off = @cap_table.arg_int64(args, 1).to_int()
+          let off = @cap_table.arg_int64(args, 1)
           let max = @cap_table.arg_int(args, 2)
           match h.read_chunk(p, off, max) {
             Ok((slice, _, _)) => Ok(ExternalBytes(slice))
@@ -220,7 +220,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           let id = h.next_id
           h.next_id = id + 1
           let p = @HostValue.arg_str(args, 0)
-          let off = @cap_table.arg_int64(args, 1).to_int()
+          let off = @cap_table.arg_int64(args, 1)
           let max = @cap_table.arg_int(args, 2)
           match h.read_chunk(p, off, max) {
             Ok((slice, _tot, eof)) => {
@@ -427,7 +427,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         output_arg=2,
         fn(h, args) {
           let p = @HostValue.arg_str(args, 0)
-          let off = @cap_table.arg_int64(args, 1).to_int()
+          let off = @cap_table.arg_int64(args, 1)
           match @cap_table.active_output_buffer() {
             Some(out) => {
               let cap = match (out.byte_length)() {

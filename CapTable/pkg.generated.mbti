@@ -39,7 +39,7 @@ pub(all) struct CapTable[H] {
   ops : Array[OpSpec[H]]
   events : Array[EventSpec]
 }
-pub fn[H] CapTable::check_args(Self[H], String, Array[@HostValue.HostArg]) -> Result[Array[@HostValue.HostArg], @HostValue.HostError]
+pub fn[H] CapTable::check_args(Self[H], String, Array[@HostValue.HostArg], has_output? : Bool) -> Result[Array[@HostValue.HostArg], @HostValue.HostError]
 pub fn[H] CapTable::check_payload(Self[H], String, @json.Json) -> Result[Unit, String]
 pub fn[H] CapTable::dispatch(Self[H], H, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn[H] CapTable::dispatch_ordinal(Self[H], H, Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]

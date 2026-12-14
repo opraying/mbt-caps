@@ -85,12 +85,14 @@ pub(all) struct FsBackend {
 pub(all) struct FsDiskOps {
   ensure_dir : (String) -> Bool
   read_all : (String) -> Result[Bytes, String]
+  read_at : ((String, Int64, Int32) -> Result[(Bytes, Int64), String])?
   write_all : (String, Bytes) -> Result[Unit, String]
   stat : (String) -> (Bool, Int64, Int64)?
   list : ((String) -> Result[Array[(String, Bool)], String])?
   remove : (String, Bool) -> Result[Unit, String]
   rename : (String, String) -> Result[Unit, String]
 }
+pub fn FsDiskOps::new(ensure_dir~ : (String) -> Bool, read_all~ : (String) -> Result[Bytes, String], write_all~ : (String, Bytes) -> Result[Unit, String], stat~ : (String) -> (Bool, Int64, Int64)?, remove~ : (String, Bool) -> Result[Unit, String], rename~ : (String, String) -> Result[Unit, String], list? : ((String) -> Result[Array[(String, Bool)], String])?, read_at? : ((String, Int64, Int32) -> Result[(Bytes, Int64), String])?) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FsMode {
@@ -134,7 +136,7 @@ pub fn SessionFsHost::normalize_path(Self, String) -> Result[String, String]
 pub fn SessionFsHost::open_fd(Self, String, String) -> Int32
 pub fn SessionFsHost::poll_packet(Self) -> Bytes?
 pub fn SessionFsHost::push_packet(Self, String, Array[Bytes]) -> Unit
-pub fn SessionFsHost::read_chunk(Self, String, Int32, Int32) -> Result[(Bytes, Int32, Bool), String]
+pub fn SessionFsHost::read_chunk(Self, String, Int64, Int32) -> Result[(Bytes, Int64, Bool), String]
 pub fn SessionFsHost::ready(Self) -> Bool
 pub fn SessionFsHost::remove(Self, String, Bool) -> Int32
 pub fn SessionFsHost::rename(Self, String, String) -> Int32

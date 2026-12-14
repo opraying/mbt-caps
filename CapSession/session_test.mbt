@@ -975,6 +975,10 @@ test "CapSession mounts origin, defaults, secrets, net, io, files, and ecosystem
   assert_eq(panel_events, ["\"ready\""])
   unsub()
   assert_true(s.dispatch("ecosystem", "dispatch", [Str("unknown"), Str("op"), Str("{}")]) is Ok(Str(_)))
+  match s.dispatch("ecosystem", "services", []) {
+    Ok(Str(json)) => assert_true(json.contains("\"diagnostics\"") && json.contains("\"auth\""))
+    _ => fail("expected ecosystem.services list")
+  }
 
   let _ = s.host(@CapSession.origin_slot).unwrap()
   let _ = s.host(@CapSession.defaults_slot).unwrap()

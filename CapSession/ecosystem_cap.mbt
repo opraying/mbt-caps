@@ -104,14 +104,16 @@ pub fn ecosystem_route(
 pub struct EcosystemCapHost {
   registry : EcosystemCapRegistry
   priv fallback : ((String, String, String) -> String)?
+  priv fallback_names : Array[String]
 }
 
 ///|
 pub fn EcosystemCapHost::new(
   registry~ : EcosystemCapRegistry = EcosystemCapRegistry::new(),
   fallback~ : ((String, String, String) -> String)? = None,
+  fallback_names~ : Array[String] = [],
 ) -> EcosystemCapHost {
-  { registry, fallback, }
+  { registry, fallback, fallback_names, }
 }
 
 ///|
@@ -126,7 +128,19 @@ pub fn EcosystemCapHost::dispatch(
 
 ///|
 pub fn EcosystemCapHost::services_json(self : EcosystemCapHost) -> String {
-  Json::array(self.registry.service_names().map(fn(s) { Json::string(s) })).stringify()
+  let seen : Map[String, Bool] = Map([])
+  for name in self.fallback_names {
+    seen[name] = true
+  }
+  for name in self.registry.service_names() {
+    seen[name] = true
+  }
+  let out : Array[String] = []
+  for name, _ in seen {
+    out.push(name)
+  }
+  out.sort()
+  Json::array(out.map(fn(s) { Json::string(s) })).stringify()
 }
 
 ///|
@@ -164,13 +178,14 @@ pub fn ecosystem_cap_table() -> @CapTable.CapTable[EcosystemCapHost] {
 pub fn ecosystem_cap_mount(
   registry~ : EcosystemCapRegistry = EcosystemCapRegistry::new(),
   fallback~ : ((String, String, String) -> String)? = None,
+  fallback_names~ : Array[String] = [],
   on_materialize~ : () -> Unit = fn() { () },
 ) -> @CapMount.CapMount[EcosystemCapHost] {
   @CapMount.CapMount::new(
     ecosystem_cap_table(),
     make_host=fn() {
       on_materialize()
-      EcosystemCapHost::new(registry~, fallback~)
+      EcosystemCapHost::new(registry~, fallback~, fallback_names~)
     },
     on_reload=Keep,
   )

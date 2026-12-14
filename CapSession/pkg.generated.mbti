@@ -48,7 +48,7 @@ pub let dialog_slot : @CapMount.CapSlot[@DesktopIo.DialogHost]
 
 pub let dnd_slot : @CapMount.CapSlot[@DesktopIo.DndSession]
 
-pub fn ecosystem_cap_mount(registry? : EcosystemCapRegistry, fallback? : ((String, String, String) -> String)?, on_materialize? : () -> Unit) -> @CapMount.CapMount[EcosystemCapHost]
+pub fn ecosystem_cap_mount(registry? : EcosystemCapRegistry, fallback? : ((String, String, String) -> String)?, fallback_names? : Array[String], on_materialize? : () -> Unit) -> @CapMount.CapMount[EcosystemCapHost]
 
 pub fn ecosystem_cap_table() -> @CapTable.CapTable[EcosystemCapHost]
 
@@ -164,7 +164,7 @@ pub struct EcosystemCapHost {
   // private fields
 }
 pub fn EcosystemCapHost::dispatch(Self, String, String, String) -> String
-pub fn EcosystemCapHost::new(registry? : EcosystemCapRegistry, fallback? : ((String, String, String) -> String)?) -> Self
+pub fn EcosystemCapHost::new(registry? : EcosystemCapRegistry, fallback? : ((String, String, String) -> String)?, fallback_names? : Array[String]) -> Self
 pub fn EcosystemCapHost::services_json(Self) -> String
 
 pub struct EcosystemCapRegistry {
