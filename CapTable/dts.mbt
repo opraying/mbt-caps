@@ -29,6 +29,11 @@ fn ts_type(
         Arg => "ArrayBufferView | ArrayBuffer"
         _ => "Uint8Array"
       }
+    BytesOrStr =>
+      match pos {
+        Arg => "ArrayBufferView | ArrayBuffer | string"
+        _ => "Uint8Array | string"
+      }
     Opt(inner) => {
       let t = ts_type(inner, pos, indent, types)
       match pos {
@@ -160,12 +165,15 @@ fn write_named(
 fn ts_params(
   params : Array[(String, TypeDesc)],
   types : ArrayView[NamedType],
+  variadic_tail~ : TypeDesc? = None,
 ) -> String {
   // An optional parameter renders as `name?` only when every later one is
   // optional too.
   let mut trailing_opt = params.length()
-  while trailing_opt > 0 && params[trailing_opt - 1].1 is Opt(_) {
-    trailing_opt -= 1
+  if variadic_tail is None {
+    while trailing_opt > 0 && params[trailing_opt - 1].1 is Opt(_) {
+      trailing_opt -= 1
+    }
   }
   let parts : Array[String] = []
   for i, p in params {
@@ -175,6 +183,11 @@ fn ts_params(
         parts.push("\{name}?: \{ts_type(inner, Arg, "", types)}")
       _ => parts.push("\{name}: \{ts_type(ty, Arg, "", types)}")
     }
+  }
+  if variadic_tail is Some(tail_ty) {
+    let t = ts_type(tail_ty, Arg, "", types)
+    let elem = if needs_parens(t) { "(\{t})" } else { t }
+    parts.push("...rest: \{elem}[]")
   }
   parts.join(", ")
 }
@@ -224,6 +237,7 @@ pub fn render_namespace_dts(
   types : Array[NamedType],
   ops : Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)],
   events : Array[EventSpec],
+  variadic_tails~ : Array[TypeDesc?] = [],
 ) -> String {
   let sb = StringBuilder()
   sb.write_string(
@@ -240,14 +254,19 @@ pub fn render_namespace_dts(
     write_named(sb, nt, "  ", types)
     sb.write_string("\n")
   }
-  for op in ops {
+  for i, op in ops {
     let (name, args, ret, op_doc, hidden) = op
     if hidden {
       continue
     }
+    let tail_ty = if i < variadic_tails.length() {
+      variadic_tails[i]
+    } else {
+      None
+    }
     write_doc(sb, "  ", op_doc)
     sb.write_string(
-      "  function \{name}(\{ts_params(args, types)}): \{ts_type(ret, Ret, "  ", types)};\n",
+      "  function \{name}(\{ts_params(args, types, variadic_tail=tail_ty)}): \{ts_type(ret, Ret, "  ", types)};\n",
     )
   }
   for ev in events {
@@ -274,5 +293,13 @@ pub fn[H] CapTable::to_dts(self : CapTable[H]) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
-  render_namespace_dts(self.ns, self.doc, self.types, op_meta, self.events)
+  let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
+  render_namespace_dts(
+    self.ns,
+    self.doc,
+    self.types,
+    op_meta,
+    self.events,
+    variadic_tails~,
+  )
 }

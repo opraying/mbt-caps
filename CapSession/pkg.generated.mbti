@@ -8,11 +8,14 @@ import {
   "opraying/caps/CapBundle",
   "opraying/caps/CapMount",
   "opraying/caps/Clipboard",
+  "opraying/caps/Crypto",
+  "opraying/caps/Db",
   "opraying/caps/DesktopIo",
   "opraying/caps/Fs",
   "opraying/caps/Hotkeys",
   "opraying/caps/Intl",
   "opraying/caps/Tray",
+  "opraying/caps/Window",
   "opraying/host-value/HostValue",
 }
 
@@ -20,6 +23,10 @@ import {
 pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession]
 
 pub let clipboard_slot : @CapMount.CapSlot[@Clipboard.ClipboardSession]
+
+pub let crypto_slot : @CapMount.CapSlot[@Crypto.CryptoCapHost]
+
+pub let db_slot : @CapMount.CapSlot[@Db.DbSessionHost]
 
 pub let dialog_slot : @CapMount.CapSlot[@DesktopIo.DialogHost]
 
@@ -32,6 +39,8 @@ pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession]
 pub let notifications_slot : @CapMount.CapSlot[@DesktopIo.NotificationHost]
 
 pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
+
+pub let window_slot : @CapMount.CapSlot[@Window.WindowCapHost]
 
 // Errors
 
@@ -63,6 +72,7 @@ pub fn CapSession::pump(Self) -> Array[NamespacedCapEvent]
 pub fn CapSession::pump_subscribers(Self) -> Int32
 pub fn CapSession::reload(Self) -> Unit
 pub fn CapSession::scope(Self) -> SessionScope
+pub fn CapSession::set_fallback_dimensions(Self, (() -> (Double, Double, Double))?) -> Unit
 pub fn CapSession::set_primary_window(Self, PrimaryWindowHooks?) -> Unit
 pub fn CapSession::set_wake(Self, () -> Unit) -> Unit
 pub fn CapSession::stash_reload_event(Self, String, String, @json.Json, deliver_to_subscribers? : Bool) -> Unit
@@ -86,6 +96,8 @@ pub(all) struct NamespacedCapEvent {
 
 pub(all) struct PrimaryWindowHooks {
   window_id : String
+  title : String
+  chrome : @Window.WindowChromeState
   set_title : (String) -> Unit
   resize : (Double, Double) -> Unit
   minimize : () -> Unit

@@ -47,6 +47,24 @@ pub let dnd_slot : @CapMount.CapSlot[@DesktopIo.DndSession] = @CapMount.CapSlot:
 )
 
 ///|
+/// Built-in typed slot for the per-session SubtleCrypto/RNG/hash host.
+pub let crypto_slot : @CapMount.CapSlot[@Crypto.CryptoCapHost] = @CapMount.CapSlot::new(
+  "crypto",
+)
+
+///|
+/// Built-in typed slot for the per-session primary & secondary window host.
+pub let window_slot : @CapMount.CapSlot[@Window.WindowCapHost] = @CapMount.CapSlot::new(
+  "window",
+)
+
+///|
+/// Built-in typed slot for the per-session SQLite host.
+pub let db_slot : @CapMount.CapSlot[@Db.DbSessionHost] = @CapMount.CapSlot::new(
+  "db",
+)
+
+///|
 /// Event emitted by `CapSession::pump`, qualified by capability namespace.
 #derive(Eq, Debug)
 pub(all) struct NamespacedCapEvent {
@@ -59,6 +77,8 @@ pub(all) struct NamespacedCapEvent {
 /// Optional host primary-window control callbacks scoped to one window/session.
 pub(all) struct PrimaryWindowHooks {
   window_id : String
+  title : String
+  chrome : @Window.WindowChromeState
   set_title : (String) -> Unit
   resize : (Double, Double) -> Unit
   minimize : () -> Unit
@@ -75,6 +95,8 @@ pub fn PrimaryWindowHooks::noop(
 ) -> PrimaryWindowHooks {
   {
     window_id,
+    title: "App",
+    chrome: @Window.WindowChromeState::default(),
     set_title: fn(_) { () },
     resize: fn(_, _) { () },
     minimize: fn() { () },
@@ -170,6 +192,7 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 pub struct CapSession {
   priv scope : SessionScope
   priv mut primary_window : PrimaryWindowHooks?
+  priv mut fallback_dimensions : (() -> (Double, Double, Double))?
   priv wake_fn : Ref[() -> Unit]
   priv wake_listeners : Array[(Int32, () -> Unit)]
   priv mut next_wake_id : Int32
@@ -202,6 +225,7 @@ pub fn CapSession::new(
   let self : CapSession = {
     scope: session_scope,
     primary_window: session_scope.primary_window,
+    fallback_dimensions: None,
     wake_fn: Ref(session_scope.wake),
     wake_listeners: [],
     next_wake_id: 1,
@@ -224,8 +248,8 @@ pub fn CapSession::new(
 
 ///|
 /// Mount the standard capabilities (`tray`, `hotkeys`, `appLinks`, `clipboard`,
-/// `intl`, `dialog`, `notifications`, `dnd`) using the same generic `mount`
-/// path available to any capability.
+/// `intl`, `dialog`, `notifications`, `dnd`, `crypto`, `window`, `db`) using
+/// the same generic `mount` path available to any capability.
 pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
   let prefix = self.scope.prefix()
   self.mount(
@@ -257,6 +281,48 @@ pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
     ),
   )
   self.mount(dnd_slot, @DesktopIo.dnd_cap_mount(self.bundle.dnd_host))
+  self.mount(
+    crypto_slot,
+    @Crypto.crypto_cap_mount(driver=Some(self.bundle.crypto)),
+  )
+  self.mount(
+    window_slot,
+    @Window.window_cap_mount(
+      driver=Some(self.bundle.window_manager),
+      get_hooks=fn() {
+        self.primary_window.map(fn(pw) -> @Window.WindowPrimaryHooks {
+          {
+            title: pw.title,
+            chrome: pw.chrome,
+            set_title: pw.set_title,
+            resize: pw.resize,
+            minimize: pw.minimize,
+            toggle_maximize: pw.toggle_maximize,
+            start_drag: pw.start_drag,
+            close: pw.close,
+            configure_chrome: pw.configure_chrome,
+            dimensions: pw.dimensions,
+          }
+        })
+      },
+      fallback_dimensions=fn() {
+        match self.fallback_dimensions {
+          Some(f) => f()
+          None => (0.0, 0.0, 1.0)
+        }
+      },
+    ),
+  )
+  self.mount(
+    db_slot,
+    @Db.db_cap_mount(
+      driver=Some(self.bundle.sqlite),
+      data_dir=self.scope.data_dir,
+      ensure_dir=self.scope.fs_disk.map(fn(ops) {
+        fn(d) { ignore((ops.ensure_dir)(d)) }
+      }),
+    ),
+  )
 }
 
 ///|
@@ -974,6 +1040,16 @@ pub fn CapSession::set_primary_window(
   hooks : PrimaryWindowHooks?,
 ) -> Unit {
   self.primary_window = hooks
+}
+
+///|
+/// Provide or clear a live fallback viewport dimensions reader used by
+/// `window.info()` when `primary_window.dimensions()` is zeroed or unset.
+pub fn CapSession::set_fallback_dimensions(
+  self : CapSession,
+  f : (() -> (Double, Double, Double))?,
+) -> Unit {
+  self.fallback_dimensions = f
 }
 
 ///|

@@ -3,6 +3,8 @@ package "opraying/caps/Window"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
 }
 
 // Values
@@ -29,6 +31,10 @@ pub fn rects_contain_point(Array[DisplayRect], Double, Double) -> Bool
 pub fn serialize_displays_json(Array[DisplayInfo]) -> String
 
 pub fn validate_display_info(DisplayInfo) -> Unit raise WindowDisplayError
+
+pub fn window_cap_mount(driver? : &WindowManagerDriver?, title? : String, chrome? : WindowChromeState, get_hooks? : () -> WindowPrimaryHooks?, fallback_dimensions? : () -> (Double, Double, Double)) -> @CapMount.CapMount[WindowCapHost]
+
+pub fn window_cap_table() -> @CapTable.CapTable[WindowCapHost]
 
 pub fn work_area_for_anchor(DisplayRect, Array[DisplayInfo]) -> DisplayRect
 
@@ -267,6 +273,32 @@ pub fn WindowActiveTracker::set_focused(Self, String?) -> Unit
 pub fn WindowActiveTracker::set_keep_active(Self, String, Bool) -> Unit
 pub fn WindowActiveTracker::unregister(Self, String) -> Unit
 
+pub struct WindowCapHost {
+  // private fields
+}
+pub fn WindowCapHost::chrome_state_json(Self) -> String
+pub fn WindowCapHost::close(Self) -> Unit
+pub fn WindowCapHost::close_all_secondary(Self) -> Unit
+pub fn WindowCapHost::configure(Self, String) -> Unit
+pub fn WindowCapHost::info_json(Self) -> String
+pub fn WindowCapHost::minimize(Self) -> Unit
+pub fn WindowCapHost::new(&WindowManagerDriver, title? : String, chrome? : WindowChromeState, get_hooks? : () -> WindowPrimaryHooks?, fallback_dimensions? : () -> (Double, Double, Double)) -> Self
+pub fn WindowCapHost::resize(Self, Double, Double) -> Unit
+pub fn WindowCapHost::session(Self) -> WindowSession
+pub fn WindowCapHost::set_title(Self, String) -> Unit
+pub fn WindowCapHost::start_drag(Self) -> Unit
+pub fn WindowCapHost::title(Self) -> String
+pub fn WindowCapHost::toggle_maximize(Self) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WindowChromeState {
+  titlebar_style : String
+  window_chrome : String?
+  window_material : String?
+  transparent : Bool
+}
+pub fn WindowChromeState::default(titlebar_style? : String, window_chrome? : String?, window_material? : String?, transparent? : Bool) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum WindowKind {
   Normal
@@ -309,6 +341,19 @@ pub(all) enum WindowPointerEvents {
 pub fn WindowPointerEvents::from_wire_string(String) -> Self
 pub fn WindowPointerEvents::to_wire_string(Self) -> String
 pub impl Show for WindowPointerEvents
+
+pub(all) struct WindowPrimaryHooks {
+  title : String
+  chrome : WindowChromeState
+  set_title : (String) -> Unit
+  resize : (Double, Double) -> Unit
+  minimize : () -> Unit
+  toggle_maximize : () -> Unit
+  start_drag : () -> Unit
+  close : () -> Unit
+  configure_chrome : (String) -> Unit
+  dimensions : () -> (Double, Double, Double)
+}
 
 pub struct WindowSession {
   // private fields

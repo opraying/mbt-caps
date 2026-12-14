@@ -136,7 +136,7 @@ fn mbt_nonopt_type(ty : TypeDesc) -> String {
     Bool => "Bool"
     Int => "Int32"
     Int53 | Num => "Double"
-    Bytes => "Bytes"
+    Bytes | BytesOrStr => "Bytes"
     Opt(_) => "String"
     Str | Enum(_) | Record(_) | List(_) | Tagged(_, _) | Ref(_) | Json =>
       "String"
@@ -150,7 +150,7 @@ fn mbt_default_expr(ty : TypeDesc) -> String {
     Bool => "false"
     Int => "0"
     Int53 | Num => "0.0"
-    Bytes => "b\"\""
+    Bytes | BytesOrStr => "b\"\""
     _ => "\"\""
   }
 }
@@ -163,6 +163,7 @@ fn js_copy_bytes_expr(expr : String) -> String {
 ///|
 fn needs_ret_normalize(ty : TypeDesc, types : ArrayView[NamedType]) -> Bool {
   ty is Bytes ||
+  ty is BytesOrStr ||
   ty is Int ||
   ty is Bool ||
   ty is Json ||
@@ -176,7 +177,7 @@ fn js_normalize_ret(
   types : ArrayView[NamedType],
 ) -> String {
   match ty {
-    Bytes => js_copy_bytes_expr(expr)
+    Bytes | BytesOrStr => js_copy_bytes_expr(expr)
     Int => "((\{expr}) | 0)"
     Bool => "Boolean(\{expr})"
     _ if ty.is_structured(types~) || ty is Json =>
@@ -212,6 +213,7 @@ pub fn render_mbt_js_facade(
   ops : Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)],
   events : Array[EventSpec],
   zero_copy_input_bytes~ : Bool = false,
+  variadic_tails~ : Array[TypeDesc?] = [],
 ) -> String {
   let prefix = mbt_ns_prefix(ns)
   let ns_json = Json::string(ns).stringify()
@@ -221,10 +223,15 @@ pub fn render_mbt_js_facade(
     "// Generated from the `\{ns}` CapTable (opraying/caps). Do not edit.\n",
   )
   write_mbt_doc(sb, doc)
-  for op in ops {
+  for op_idx, op in ops {
     let (op_name, args, ret, op_doc, hidden) = op
     if hidden {
       continue
+    }
+    let tail_ty = if op_idx < variadic_tails.length() {
+      variadic_tails[op_idx]
+    } else {
+      None
     }
     let fn_name = unique_ident("\{prefix}_\{mbt_snake_case(op_name)}", used_fns)
     let op_json = Json::string(op_name).stringify()
@@ -244,7 +251,7 @@ pub fn render_mbt_js_facade(
         sig_params.push("\{pname} : \{mbt_nonopt_type(arg_ty)}")
         let jp = "__p\{i}"
         js_params.push(jp)
-        if arg_ty is Bytes {
+        if arg_ty is Bytes || arg_ty is BytesOrStr {
           call_args.push(
             if zero_copy_input_bytes {
               jp
@@ -254,6 +261,24 @@ pub fn render_mbt_js_facade(
           )
         } else {
           call_args.push(jp)
+        }
+      }
+      if tail_ty is Some(raw_tail) {
+        let (_, tail_inner) = unwrap_opt_type(raw_tail, types)
+        let tail_mbt = mbt_nonopt_type(tail_inner)
+        let rest_name = unique_ident("rest", used_params)
+        sig_params.push("\{rest_name} : Array[\{tail_mbt}]")
+        js_params.push("__rest")
+        if tail_inner is Bytes || tail_inner is BytesOrStr {
+          call_args.push(
+            if zero_copy_input_bytes {
+              "...__rest"
+            } else {
+              "...__rest.map((__b) => new Uint8Array(__b))"
+            },
+          )
+        } else {
+          call_args.push("...__rest")
         }
       }
       let ret_ty = mbt_nonopt_type(ret_inner)
@@ -310,7 +335,7 @@ pub fn render_mbt_js_facade(
           let jp_v = "__p\{i}_v"
           js_params.push(jp_ok)
           js_params.push(jp_v)
-          if inner_ty is Bytes {
+          if inner_ty is Bytes || inner_ty is BytesOrStr {
             call_args.push(
               if zero_copy_input_bytes {
                 "\{jp_ok} ? \{jp_v} : undefined"
@@ -328,7 +353,7 @@ pub fn render_mbt_js_facade(
           ffi_params.push("__val_p\{i} : \{mty}")
           let jp = "__p\{i}"
           js_params.push(jp)
-          if inner_ty is Bytes {
+          if inner_ty is Bytes || inner_ty is BytesOrStr {
             call_args.push(
               if zero_copy_input_bytes {
                 jp
@@ -340,6 +365,26 @@ pub fn render_mbt_js_facade(
             call_args.push(jp)
           }
           wrapper_args.push(pname)
+        }
+      }
+      if tail_ty is Some(raw_tail) {
+        let (_, tail_inner) = unwrap_opt_type(raw_tail, types)
+        let tail_mbt = mbt_nonopt_type(tail_inner)
+        let rest_name = unique_ident("rest", used_params)
+        pub_params.push("\{rest_name} : Array[\{tail_mbt}]")
+        ffi_params.push("__val_rest : Array[\{tail_mbt}]")
+        js_params.push("__rest")
+        wrapper_args.push(rest_name)
+        if tail_inner is Bytes || tail_inner is BytesOrStr {
+          call_args.push(
+            if zero_copy_input_bytes {
+              "...__rest"
+            } else {
+              "...__rest.map((__b) => new Uint8Array(__b))"
+            },
+          )
+        } else {
+          call_args.push("...__rest")
         }
       }
       let ret_inner_mbt = mbt_nonopt_type(ret_inner)
@@ -486,6 +531,7 @@ pub fn[H] CapTable::to_mbt_js_facade(
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
+  let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
   render_mbt_js_facade(
     self.ns,
     self.doc,
@@ -493,5 +539,6 @@ pub fn[H] CapTable::to_mbt_js_facade(
     op_meta,
     self.events,
     zero_copy_input_bytes~,
+    variadic_tails~,
   )
 }

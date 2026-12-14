@@ -8,6 +8,7 @@
 pub(all) struct OpSpec[H] {
   name : String
   args : Array[(String, TypeDesc)]
+  variadic_tail : TypeDesc?
   ret : TypeDesc
   doc : String
   hidden : Bool
@@ -21,6 +22,7 @@ pub(all) struct OpSpec[H] {
 pub fn[H] OpSpec::new(
   name : String,
   args~ : Array[(String, TypeDesc)] = [],
+  variadic_tail~ : TypeDesc? = None,
   ret~ : TypeDesc = Void,
   doc~ : String = "",
   hidden~ : Bool = false,
@@ -29,7 +31,7 @@ pub fn[H] OpSpec::new(
     @HostValue.HostError,
   ],
 ) -> OpSpec[H] {
-  { name, args, ret, doc, hidden, handler, }
+  { name, args, variadic_tail, ret, doc, hidden, handler, }
 }
 
 ///|
@@ -196,7 +198,15 @@ pub fn[H] CapTable::check_args(
   args : Array[@HostValue.HostArg],
 ) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
   match self.find(op) {
-    Some(spec) => check_op_args(self.ns, spec.name, spec.args, args, self.types)
+    Some(spec) =>
+      check_op_args(
+        self.ns,
+        spec.name,
+        spec.args,
+        spec.variadic_tail,
+        args,
+        self.types,
+      )
     None => Err(@HostValue.HostError::unsupported_op("\{self.ns}.\{op}"))
   }
 }
@@ -210,7 +220,14 @@ fn[H] dispatch_spec(
   args : Array[@HostValue.HostArg],
   types : Array[NamedType],
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
-  match check_op_args(ns, spec.name, spec.args, args, types) {
+  match check_op_args(
+    ns,
+    spec.name,
+    spec.args,
+    spec.variadic_tail,
+    args,
+    types,
+  ) {
     Ok(checked) => (spec.handler)(host, checked)
     Err(e) => Err(e)
   }
@@ -274,11 +291,12 @@ fn check_op_args(
   ns : String,
   op : String,
   params : Array[(String, TypeDesc)],
+  variadic_tail : TypeDesc?,
   args : Array[@HostValue.HostArg],
   types : Array[NamedType],
 ) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
   let n = params.length()
-  if args.length() > n {
+  if variadic_tail is None && args.length() > n {
     return Err(
       @HostValue.HostError::bad_args(
         "\{ns}.\{op}: expects at most \{n} argument(s), got \{args.length()}",
@@ -312,6 +330,32 @@ fn check_op_args(
             "\{ns}.\{op}: argument \{i + 1} (\{name}) \{why}",
           ),
         )
+    }
+  }
+  if variadic_tail is Some(tail_ty) {
+    for k = n; k < args.length(); k = k + 1 {
+      let arg = args[k]
+      match check_arg(tail_ty, arg, types) {
+        Ok(v) =>
+          match copied {
+            Some(out) => out.push(v)
+            None =>
+              if !same_checked_arg_shape(v, arg) {
+                let out : Array[@HostValue.HostArg] = []
+                for j = 0; j < k; j = j + 1 {
+                  out.push(args[j])
+                }
+                out.push(v)
+                copied = Some(out)
+              }
+          }
+        Err(why) =>
+          return Err(
+            @HostValue.HostError::bad_args(
+              "\{ns}.\{op}: argument \{k + 1} (rest) \{why}",
+            ),
+          )
+      }
     }
   }
   match copied {
@@ -366,6 +410,7 @@ fn check_arg(
     (Bool, Str("true")) => Ok(Bool(true))
     (Bool, Str("false")) => Ok(Bool(false))
     (Bytes, Bytes(_)) => Ok(arg)
+    (BytesOrStr, Bytes(_)) | (BytesOrStr, Str(_)) => Ok(arg)
     (Enum(cases), Str(s)) =>
       if cases.contains(s) {
         Ok(arg)

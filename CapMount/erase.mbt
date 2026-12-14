@@ -59,6 +59,7 @@ pub fn[H] CapSlot::unpack(self : CapSlot[H], box : CapDyn) -> H? {
 pub(all) struct CapOpMeta {
   name : String
   args : Array[(String, @CapTable.TypeDesc)]
+  variadic_tail : @CapTable.TypeDesc?
   ret : @CapTable.TypeDesc
   doc : String
   hidden : Bool
@@ -134,6 +135,7 @@ fn[H] build_any_mounted(
     {
       name: op.name,
       args: op.args,
+      variadic_tail: op.variadic_tail,
       ret: op.ret,
       doc: op.doc,
       hidden: op.hidden,
@@ -200,12 +202,14 @@ pub fn AnyMountedCap::to_dts(self : AnyMountedCap) -> String {
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
+  let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
   @CapTable.render_namespace_dts(
     self.ns,
     self.doc,
     self.types,
     op_meta,
     self.events,
+    variadic_tails~,
   )
 }
 
@@ -218,6 +222,7 @@ pub fn AnyMountedCap::to_mbt_js_facade(
   let op_meta = self.ops.map(fn(op) {
     (op.name, op.args, op.ret, op.doc, op.hidden)
   })
+  let variadic_tails = self.ops.map(fn(op) { op.variadic_tail })
   @CapTable.render_mbt_js_facade(
     self.ns,
     self.doc,
@@ -225,6 +230,7 @@ pub fn AnyMountedCap::to_mbt_js_facade(
     op_meta,
     self.events,
     zero_copy_input_bytes~,
+    variadic_tails~,
   )
 }
 

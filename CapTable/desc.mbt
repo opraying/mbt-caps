@@ -19,6 +19,8 @@ pub(all) enum TypeDesc {
   Bool
   /// A byte buffer (`Uint8Array` / `ArrayBuffer`); not valid inside JSON.
   Bytes
+  /// A byte buffer or UTF-8 string; not valid inside JSON.
+  BytesOrStr
   /// Absent, `undefined` or `null`, or the inner type.
   Opt(TypeDesc)
   /// A string from a closed set (a TS string-literal union).
@@ -97,6 +99,7 @@ pub fn TypeDesc::label(self : TypeDesc) -> String {
     Num => "number"
     Bool => "boolean"
     Bytes => "bytes"
+    BytesOrStr => "bytes or string"
     Opt(t) => "optional \{t.label()}"
     Enum(cases) => "one of " + cases.map(fn(c) { "\"\{c}\"" }).join(", ")
     Record(_) => "object"

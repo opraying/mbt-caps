@@ -515,3 +515,106 @@ test "CapSession mounts default clipboard and intl via CapSlot and includes them
   s.close()
   assert_false(dnd.is_attached())
 }
+
+///|
+test "CapSession mounts crypto, window, and db slots with fallback dimensions and reload policies" {
+  let s = @CapSession.CapSession::memory()
+  let dts = s.to_host_caps_dts()
+  assert_true(dts.contains("export declare namespace crypto {"))
+  assert_true(dts.contains("export declare namespace window {"))
+  assert_true(dts.contains("export declare namespace db {"))
+
+  // Crypto dispatch + reload key clearing.
+  let c_host = s.host(@CapSession.crypto_slot).unwrap()
+  assert_eq(
+    s.dispatch("crypto", "sha256Hex", [Str("abc")]),
+    Ok(
+      Str(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      ),
+    ),
+  )
+  assert_true(
+    s.dispatch(
+      "crypto",
+      "dispatch",
+      [
+        Str(
+          "{\"op\":\"generateKey\",\"algorithm\":\"AES-GCM\",\"length\":256,\"extractable\":false,\"usages\":[\"encrypt\",\"decrypt\"]}",
+        ),
+      ],
+    )
+    is Ok(Bytes(_)),
+  )
+  assert_eq(c_host.session().key_count(), 1)
+
+  // Window late-bound primary hooks + fallback dimensions + secondary windows.
+  let titles : Array[String] = []
+  s.set_fallback_dimensions(Some(fn() { (640.0, 480.0, 2.0) }))
+  s.set_primary_window(
+    Some({
+      ..@CapSession.PrimaryWindowHooks::noop(),
+      title: "EarlyTitle",
+      chrome: @Window.WindowChromeState::default(
+        titlebar_style="hidden",
+        window_chrome=Some("macos"),
+        transparent=true,
+      ),
+      set_title: fn(t) { titles.push(t) },
+      dimensions: fn() { (0.0, 0.0, 0.0) },
+    }),
+  )
+  assert_eq(s.dispatch("window", "title", []), Ok(Str("EarlyTitle")))
+  assert_eq(
+    s.dispatch("window", "setTitle", [Str("LateTitle")]),
+    Ok(Int(0)),
+  )
+  assert_eq(titles, ["LateTitle"])
+  match s.dispatch("window", "info", []) {
+    Ok(Str(info)) =>
+      assert_true(info.contains("\"width\":640") && info.contains("\"scale\":2"))
+    _ => fail("expected window info json")
+  }
+  match s.dispatch("window", "chromeState", []) {
+    Ok(Str(st)) =>
+      assert_true(
+        st.contains("\"windowChrome\":\"macos\"") &&
+        st.contains("\"transparent\":true"),
+      )
+    _ => fail("expected chromeState json")
+  }
+  assert_eq(
+    s.dispatch(
+      "window",
+      "openWindow",
+      [Str("{\"id\":\"sec1\",\"title\":\"Sec\",\"width\":200,\"height\":100}")],
+    ),
+    Ok(Str("sec1")),
+  )
+  let _ = s.host(@CapSession.window_slot).unwrap()
+
+  // Db handle survives reload (`on_reload=Keep`).
+  let dh = match s.dispatch("db", "open", [Str(":memory:")]) {
+    Ok(Int(id)) => id
+    _ => fail("expected db handle")
+  }
+  assert_eq(
+    s.dispatch(
+      "db",
+      "exec",
+      [Number(dh.to_double()), Str("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('ok');")],
+    ),
+    Ok(Int(0)),
+  )
+  let _ = s.host(@CapSession.db_slot).unwrap()
+
+  s.reload()
+  assert_eq(c_host.session().key_count(), 0)
+  assert_eq(s.dispatch("window", "listWindows", []), Ok(Str("[]")))
+  match
+    s.dispatch("db", "query", [Number(dh.to_double()), Str("SELECT v FROM t")]) {
+    Ok(Str(json)) => assert_true(json.contains("\"ok\""))
+    _ => fail("expected db query after reload")
+  }
+  s.close()
+}

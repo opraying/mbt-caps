@@ -3,6 +3,8 @@ package "opraying/caps/Crypto"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
 }
 
 // Values
@@ -25,6 +27,10 @@ pub fn bytes_slice(Bytes, Int32, Int32) -> Bytes
 pub fn bytes_to_hex(Bytes) -> String
 
 pub fn constant_time_eq(Bytes, Bytes) -> Bool
+
+pub fn crypto_cap_mount(driver? : &CryptoDriver?, sha256? : ((Bytes) -> Bytes)?, random_bytes? : ((Int32) -> Result[Bytes, String])?) -> @CapMount.CapMount[CryptoCapHost]
+
+pub fn crypto_cap_table() -> @CapTable.CapTable[CryptoCapHost]
 
 pub fn crypto_dispatch(String, Bytes, Bytes) -> Bytes
 
@@ -127,6 +133,20 @@ pub fn AppleCommonCrypto::new() -> Self
 pub fn AppleCommonCrypto::pbkdf2(Self, HashAlgorithm, Bytes, Bytes, Int32, Int32) -> Bytes raise CryptoError
 pub fn AppleCommonCrypto::random_bytes(Self, Int32) -> Bytes raise CryptoError
 pub impl SubtleCryptoDriver for AppleCommonCrypto
+
+pub struct CryptoCapHost {
+  // private fields
+}
+pub fn CryptoCapHost::dispatch(Self, String, Bytes, Bytes) -> Result[Bytes, String]
+pub fn CryptoCapHost::get_random_values(Self, Int32) -> Result[Bytes, String]
+pub fn CryptoCapHost::last_error(Self) -> String
+pub fn CryptoCapHost::last_meta_json(Self) -> String
+pub fn CryptoCapHost::new(driver? : &CryptoDriver?, sha256? : ((Bytes) -> Bytes)?, random_bytes? : ((Int32) -> Result[Bytes, String])?) -> Self
+pub fn CryptoCapHost::random_bytes(Self, Int32) -> Result[Bytes, String]
+pub fn CryptoCapHost::random_uuid(Self) -> Result[String, String]
+pub fn CryptoCapHost::reset_session(Self) -> Unit
+pub fn CryptoCapHost::session(Self) -> CryptoSession
+pub fn CryptoCapHost::sha256_hex(Self, Bytes) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CryptoKeyAlg {

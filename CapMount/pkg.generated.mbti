@@ -71,6 +71,7 @@ pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H
 pub(all) struct CapOpMeta {
   name : String
   args : Array[(String, @CapTable.TypeDesc)]
+  variadic_tail : @CapTable.TypeDesc?
   ret : @CapTable.TypeDesc
   doc : String
   hidden : Bool

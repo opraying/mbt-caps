@@ -16,9 +16,9 @@ pub fn arg_json(ArrayView[@HostValue.HostArg], Int32) -> @json.Json
 
 pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
 
-pub fn render_mbt_js_facade(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], zero_copy_input_bytes? : Bool) -> String
+pub fn render_mbt_js_facade(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], zero_copy_input_bytes? : Bool, variadic_tails? : Array[TypeDesc?]) -> String
 
-pub fn render_namespace_dts(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec]) -> String
+pub fn render_namespace_dts(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], variadic_tails? : Array[TypeDesc?]) -> String
 
 pub fn ts_host_prop_key(String) -> String
 
@@ -87,12 +87,13 @@ pub fn NamedType::new(String, TypeDesc, doc? : String) -> Self
 pub(all) struct OpSpec[H] {
   name : String
   args : Array[(String, TypeDesc)]
+  variadic_tail : TypeDesc?
   ret : TypeDesc
   doc : String
   hidden : Bool
   handler : (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 }
-pub fn[H] OpSpec::new(String, args? : Array[(String, TypeDesc)], ret? : TypeDesc, doc? : String, hidden? : Bool, (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]) -> Self[H]
+pub fn[H] OpSpec::new(String, args? : Array[(String, TypeDesc)], variadic_tail? : TypeDesc?, ret? : TypeDesc, doc? : String, hidden? : Bool, (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]) -> Self[H]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TypeDesc {
@@ -103,6 +104,7 @@ pub(all) enum TypeDesc {
   Num
   Bool
   Bytes
+  BytesOrStr
   Opt(TypeDesc)
   Enum(Array[String])
   Record(Array[Field])

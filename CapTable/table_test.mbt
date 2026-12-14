@@ -535,3 +535,63 @@ test "TypeDesc::Int53 validates 53-bit safe integers without 32-bit facade trunc
   )
   assert_false(facade.contains("| 0"))
 }
+
+///|
+test "TypeDesc::BytesOrStr and OpSpec::variadic_tail validate runtime args and emit dts/facade" {
+  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
+    "var.test",
+    [
+      @CapTable.OpSpec::new(
+        "hash",
+        args=[("input", Opt(BytesOrStr))],
+        ret=Str,
+        fn(_, args) {
+          let len = match args.get(0) {
+            Some(Bytes(b)) => b.length()
+            Some(Str(s)) => s.length()
+            _ => 0
+          }
+          Ok(Str("len:\{len}"))
+        },
+      ),
+      @CapTable.OpSpec::new(
+        "query",
+        args=[("sql", Str)],
+        variadic_tail=Some(Bytes),
+        ret=Int,
+        fn(c, args) {
+          c.val = args.length() - 1
+          Ok(Int(c.val))
+        },
+      ),
+    ],
+  )
+  let c = Ref(0)
+  assert_eq(t.dispatch(c, "hash", [Bytes(b"abc")]), Ok(Str("len:3")))
+  assert_eq(t.dispatch(c, "hash", [Str("hello")]), Ok(Str("len:5")))
+  assert_eq(t.dispatch(c, "hash", []), Ok(Str("len:0")))
+  assert_true(t.dispatch(c, "hash", [Number(42.0)]) is Err({ code: BadArgs, .. }))
+
+  assert_eq(t.dispatch(c, "query", [Str("SELECT 1")]), Ok(Int(0)))
+  assert_eq(
+    t.dispatch(c, "query", [Str("INSERT"), Bytes(b"\x01"), Bytes(b"\x02")]),
+    Ok(Int(2)),
+  )
+  assert_true(
+    t.dispatch(c, "query", [Str("INSERT"), Bytes(b"\x01"), Str("bad")])
+    is Err({ code: BadArgs, .. }),
+  )
+
+  let dts = t.to_dts()
+  assert_true(
+    dts.contains("function hash(input?: ArrayBufferView | ArrayBuffer | string): string;"),
+  )
+  assert_true(
+    dts.contains("function query(sql: string, ...rest: (ArrayBufferView | ArrayBuffer)[]): number;"),
+  )
+  let facade = t.to_mbt_js_facade()
+  assert_true(
+    facade.contains("pub extern \"js\" fn var__test_query(sql : String, rest : Array[Bytes]) -> Int32"),
+  )
+  assert_true(facade.contains("...__rest.map((__b) => new Uint8Array(__b))"))
+}

@@ -3,6 +3,8 @@ package "opraying/caps/Db"
 
 import {
   "moonbitlang/core/debug",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
   "opraying/reactive/Reactive",
 }
 
@@ -12,6 +14,10 @@ pub fn amalgamation_c_build_plan(String) -> AmalgamationPlan
 pub fn amalgamation_c_flags() -> Array[String]
 
 pub fn check_sql_authorizer(String) -> Result[Unit, String]
+
+pub fn db_cap_mount(driver? : &SqliteDriver?, data_dir? : String?, ensure_dir? : ((String) -> Unit)?) -> @CapMount.CapMount[DbSessionHost]
+
+pub fn db_cap_table() -> @CapTable.CapTable[DbSessionHost]
 
 pub let db_max_open_cursors : Int32
 

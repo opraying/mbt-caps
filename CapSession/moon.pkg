@@ -11,6 +11,9 @@ import {
   "opraying/caps/Clipboard",
   "opraying/caps/DesktopIo",
   "opraying/caps/Intl",
+  "opraying/caps/Crypto",
+  "opraying/caps/Window",
+  "opraying/caps/Db",
 }
 
 import {
@@ -21,6 +24,7 @@ import {
   "opraying/caps/Tray",
   "opraying/caps/Hotkeys",
   "opraying/caps/AppLinks",
+  "opraying/caps/Window",
 } for "test"
 
 supported_targets = "native+js"
