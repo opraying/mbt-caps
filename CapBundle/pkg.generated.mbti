@@ -270,11 +270,7 @@ pub(all) struct NativeCapBundle {
   net_io : &@CapSession.NetIoDriver?
   file_panel : &@CapSession.FilePanelDriver?
   file_panel_factory : ((() -> Unit) -> &@CapSession.FilePanelDriver)?
-  service_async_results : Map[String, String]
-  service_async_order : Array[String]
-  service_stream_events : Map[String, Array[String]]
-  service_stream_dropped : Map[String, Int32]
-  next_service_req_id : @ref.Ref[Int32]
+  service_state : ServiceDispatchState
 }
 pub fn NativeCapBundle::analytics_host(Self) -> @Analytics.AnalyticsHost
 pub fn NativeCapBundle::auth_host(Self) -> @Auth.AuthHost
@@ -290,6 +286,7 @@ pub fn NativeCapBundle::device_host(Self) -> @Device.DeviceHost
 pub fn NativeCapBundle::diagnostics_host(Self) -> @Diagnostics.DiagnosticsHost
 pub fn NativeCapBundle::discovery_host(Self) -> @Discovery.DiscoveryHost
 pub fn NativeCapBundle::dispatch_service_op(Self, String, String, String) -> String
+pub fn NativeCapBundle::dispatch_service_op_with_state(Self, ServiceDispatchState, String, String, String, allowlist? : Array[String]) -> String
 pub fn NativeCapBundle::extensions_host(Self) -> @Extensions.ExtensionsHost
 pub fn NativeCapBundle::eyedropper_host(Self) -> @DesktopIo.EyedropperHost
 pub fn NativeCapBundle::file_panel_driver(Self) -> &@CapSession.FilePanelDriver?
@@ -327,6 +324,16 @@ pub fn NativeCapBundle::updater_host(Self) -> @Updater.UpdaterHost
 pub fn NativeCapBundle::vision_host(Self) -> @Vision.VisionHost
 pub fn NativeCapBundle::webrtc_host(Self) -> @WebRtc.WebRtcHost
 pub impl @CapSession.CapSessionSource for NativeCapBundle
+
+pub struct ServiceDispatchState {
+  async_results : Map[String, (String, String)]
+  async_order : Array[String]
+  stream_events : Map[String, Array[String]]
+  stream_dropped : Map[String, Int32]
+  next_req_id : @ref.Ref[Int32]
+  wake : () -> Unit
+}
+pub fn ServiceDispatchState::new(wake? : () -> Unit) -> Self
 
 // Type aliases
 pub using @CapSession {type AppSysInfo}

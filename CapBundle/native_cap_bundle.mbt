@@ -168,11 +168,7 @@ pub(all) struct NativeCapBundle {
   net_io : &NetIoDriver?
   file_panel : &FilePanelDriver?
   file_panel_factory : ((() -> Unit) -> &FilePanelDriver)?
-  service_async_results : Map[String, String]
-  service_async_order : Array[String]
-  service_stream_events : Map[String, Array[String]]
-  service_stream_dropped : Map[String, Int32]
-  next_service_req_id : Ref[Int32]
+  service_state : ServiceDispatchState
 }
 
 ///|
@@ -364,11 +360,7 @@ pub fn NativeCapBundle::new(
     net_io,
     file_panel,
     file_panel_factory,
-    service_async_results: Map([]),
-    service_async_order: [],
-    service_stream_events: Map([]),
-    service_stream_dropped: Map([]),
-    next_service_req_id: { val: 1, },
+    service_state: ServiceDispatchState::new(wake=core.wake_fn),
   }
 }
 
@@ -400,8 +392,9 @@ pub fn NativeCapBundle::default() -> NativeCapBundle {
 pub fn NativeCapBundle::memory(
   platform~ : String = "memory",
 ) -> NativeCapBundle {
+  let core = CoreCapHooks::memory(platform~)
   {
-    core: CoreCapHooks::memory(platform~),
+    core,
     window_manager: @caps_window.MemoryWindowManager::single_display(
       800.0, 600.0, 1.0,
     ),
@@ -472,11 +465,7 @@ pub fn NativeCapBundle::memory(
     net_io: None,
     file_panel: None,
     file_panel_factory: None,
-    service_async_results: Map([]),
-    service_async_order: [],
-    service_stream_events: Map([]),
-    service_stream_dropped: Map([]),
-    next_service_req_id: { val: 1, },
+    service_state: ServiceDispatchState::new(wake=core.wake_fn),
   }
 }
 

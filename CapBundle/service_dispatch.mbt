@@ -215,17 +215,70 @@ pub fn NativeCapBundle::service_names() -> Array[String] {
 }
 
 ///|
+/// Per-session state for deferred async service calls (`pollResult`) and
+/// streaming event queues (`drainEvents`).
+pub struct ServiceDispatchState {
+  async_results : Map[String, (String, String)]
+  async_order : Array[String]
+  stream_events : Map[String, Array[String]]
+  stream_dropped : Map[String, Int32]
+  next_req_id : Ref[Int32]
+  wake : () -> Unit
+}
+
+///|
+pub fn ServiceDispatchState::new(
+  wake~ : () -> Unit = fn() { () },
+) -> ServiceDispatchState {
+  {
+    async_results: Map([]),
+    async_order: [],
+    stream_events: Map([]),
+    stream_dropped: Map([]),
+    next_req_id: { val: 1, },
+    wake,
+  }
+}
+
+///|
+/// Routes `(service, op, payload_json)` using an explicit `ServiceDispatchState`
+/// and optional `allowlist` enforcement, returning its JSON response.
+pub fn NativeCapBundle::dispatch_service_op_with_state(
+  self : NativeCapBundle,
+  state : ServiceDispatchState,
+  service : String,
+  op : String,
+  payload_json : String,
+  allowlist? : Array[String],
+) -> String {
+  if allowlist is Some(allowed) {
+    if service == "poll_result" || service == "pollResult" {
+      if !allowed.contains("ecosystem.*") {
+        return service_err_json("permission_denied")
+      }
+    } else if !is_ecosystem_service_allowed(allowed, service) {
+      return service_err_json("permission_denied")
+    }
+  }
+  service_normalize_unknown_op(
+    self.dispatch_service_op_raw(state, service, op, payload_json),
+  )
+}
+
+///|
 /// Routes `(service, op, payload_json)` to the mounted capability host and
-/// returns its JSON response.
+/// returns its JSON response using the bundle's default `ServiceDispatchState`.
 pub fn NativeCapBundle::dispatch_service_op(
   self : NativeCapBundle,
   service : String,
   op : String,
   payload_json : String,
 ) -> String {
-  service_normalize_unknown_op(
-    self.dispatch_service_op_raw(service, op, payload_json),
-  )
+  let state : ServiceDispatchState = {
+    ..self.service_state,
+    wake: self.core.wake_fn,
+  }
+  self.dispatch_service_op_with_state(state, service, op, payload_json)
 }
 
 ///|
@@ -269,18 +322,19 @@ const SERVICE_ASYNC_QUEUE_LIMIT : Int32 = 256
 const SERVICE_STREAM_QUEUE_LIMIT : Int32 = 256
 
 ///|
-fn NativeCapBundle::set_async_service_entry(
-  self : NativeCapBundle,
+fn set_async_service_entry(
+  state : ServiceDispatchState,
   req_id : String,
+  service : String,
   value : String,
 ) -> Unit {
-  if !self.service_async_results.contains(req_id) {
-    self.service_async_order.push(req_id)
+  if !state.async_results.contains(req_id) {
+    state.async_order.push(req_id)
   }
-  self.service_async_results[req_id] = value
-  while self.service_async_order.length() > SERVICE_ASYNC_QUEUE_LIMIT {
-    let oldest = self.service_async_order.remove(0)
-    self.service_async_results.remove(oldest)
+  state.async_results[req_id] = (service, value)
+  while state.async_order.length() > SERVICE_ASYNC_QUEUE_LIMIT {
+    let oldest = state.async_order.remove(0)
+    state.async_results.remove(oldest)
   }
 }
 
@@ -289,12 +343,13 @@ fn NativeCapBundle::set_async_service_entry(
 /// callback. If the driver completes synchronously inline during `initiate`,
 /// returns that JSON directly; otherwise tracks a bounded pending request and
 /// returns `{"ok":true,"pending":true,"requestId":"req_N"}` immediately.
-fn NativeCapBundle::run_async_service_op(
-  self : NativeCapBundle,
+fn run_async_service_op(
+  state : ServiceDispatchState,
+  service : String,
   initiate : ((String) -> Unit) -> Unit,
 ) -> String {
-  let id_num = self.next_service_req_id.val
-  self.next_service_req_id.val = id_num + 1
+  let id_num = state.next_req_id.val
+  state.next_req_id.val = id_num + 1
   let req_id = "req_\{id_num}"
   let inline_done : Ref[Bool] = { val: false, }
   let inline_result : Ref[String] = { val: "", }
@@ -304,8 +359,8 @@ fn NativeCapBundle::run_async_service_op(
       inline_done.val = true
       inline_result.val = json
     } else {
-      self.set_async_service_entry(req_id, json)
-      (self.core.wake_fn)()
+      set_async_service_entry(state, req_id, service, json)
+      (state.wake)()
     }
   }
   initiate(done)
@@ -313,7 +368,7 @@ fn NativeCapBundle::run_async_service_op(
   if inline_done.val {
     inline_result.val
   } else {
-    self.set_async_service_entry(req_id, "")
+    set_async_service_entry(state, req_id, service, "")
     service_ok_json([
       ("pending", Json::boolean(true)),
       ("requestId", Json::string(req_id)),
@@ -322,8 +377,9 @@ fn NativeCapBundle::run_async_service_op(
 }
 
 ///|
-fn NativeCapBundle::dispatch_poll_result(
-  self : NativeCapBundle,
+fn dispatch_poll_result(
+  state : ServiceDispatchState,
+  service : String,
   payload_json : String,
 ) -> String {
   match service_payload_object(payload_json) {
@@ -332,53 +388,57 @@ fn NativeCapBundle::dispatch_poll_result(
       match service_str_any(m, ["requestId", "request_id"]) {
         None => service_err_json("unknown_request")
         Some(req_id) =>
-          match self.service_async_results.get(req_id) {
+          match state.async_results.get(req_id) {
             None => service_err_json("unknown_request")
-            Some("") => service_ok_json([("pending", Json::boolean(true))])
-            Some(result_json) => {
-              self.service_async_results.remove(req_id)
-              for i = 0; i < self.service_async_order.length(); i = i + 1 {
-                if self.service_async_order[i] == req_id {
-                  ignore(self.service_async_order.remove(i))
-                  break
+            Some((owner_service, result_json)) =>
+              if service != "" && owner_service != service {
+                service_err_json("unknown_request")
+              } else if result_json == "" {
+                service_ok_json([("pending", Json::boolean(true))])
+              } else {
+                state.async_results.remove(req_id)
+                for i = 0; i < state.async_order.length(); i = i + 1 {
+                  if state.async_order[i] == req_id {
+                    ignore(state.async_order.remove(i))
+                    break
+                  }
                 }
+                result_json
               }
-              result_json
-            }
           }
       }
   }
 }
 
 ///|
-fn NativeCapBundle::push_service_stream_event(
-  self : NativeCapBundle,
+fn push_service_stream_event(
+  state : ServiceDispatchState,
   service : String,
   event_json : Json,
 ) -> Unit {
-  let q = match self.service_stream_events.get(service) {
+  let q = match state.stream_events.get(service) {
     Some(arr) => arr
     None => {
       let arr : Array[String] = []
-      self.service_stream_events[service] = arr
+      state.stream_events[service] = arr
       arr
     }
   }
   if q.length() >= SERVICE_STREAM_QUEUE_LIMIT {
     ignore(q.remove(0))
-    let prev_dropped = self.service_stream_dropped.get(service).unwrap_or(0)
-    self.service_stream_dropped[service] = prev_dropped + 1
+    let prev_dropped = state.stream_dropped.get(service).unwrap_or(0)
+    state.stream_dropped[service] = prev_dropped + 1
   }
   q.push(event_json.stringify())
-  (self.core.wake_fn)()
+  (state.wake)()
 }
 
 ///|
-fn NativeCapBundle::drain_service_events(
-  self : NativeCapBundle,
+fn drain_service_events(
+  state : ServiceDispatchState,
   service : String,
 ) -> String {
-  let events : Array[Json] = match self.service_stream_events.get(service) {
+  let events : Array[Json] = match state.stream_events.get(service) {
     Some(q) => {
       let out : Array[Json] = []
       for s in q {
@@ -390,8 +450,8 @@ fn NativeCapBundle::drain_service_events(
     }
     None => []
   }
-  let dropped = self.service_stream_dropped.get(service).unwrap_or(0)
-  self.service_stream_dropped[service] = 0
+  let dropped = state.stream_dropped.get(service).unwrap_or(0)
+  state.stream_dropped[service] = 0
   service_ok_json([
     ("events", Json::array(events)),
     ("dropped", Json::number(dropped.to_double())),
@@ -401,12 +461,13 @@ fn NativeCapBundle::drain_service_events(
 ///|
 fn NativeCapBundle::dispatch_service_op_raw(
   self : NativeCapBundle,
+  state : ServiceDispatchState,
   service : String,
   op : String,
   payload_json : String,
 ) -> String {
   if service == "poll_result" || service == "pollResult" {
-    return self.dispatch_poll_result(payload_json)
+    return dispatch_poll_result(state, "", payload_json)
   }
   match service {
     // --- hosts with `dispatch_op(op, payload)` ---
@@ -545,13 +606,13 @@ fn NativeCapBundle::dispatch_service_op_raw(
       })
     }
     // --- thin adapters for hosts without `dispatch_op` ---
-    "iap" => self.dispatch_iap_op(op, payload_json)
-    "location" => self.dispatch_location_op(op, payload_json)
-    "nfc" => self.dispatch_nfc_op(op, payload_json)
+    "iap" => self.dispatch_iap_op(state, op, payload_json)
+    "location" => self.dispatch_location_op(state, op, payload_json)
+    "nfc" => self.dispatch_nfc_op(state, op, payload_json)
     "now_playing" =>
       service_simple_status(op, self.now_playing_host().is_supported())
     "vision" => service_simple_status(op, self.vision_host().is_supported())
-    "bluetooth" => self.dispatch_bluetooth_op(op, payload_json)
+    "bluetooth" => self.dispatch_bluetooth_op(state, op, payload_json)
     "push" => {
       let h = self.push_host()
       if service_is_status_op(op) {
@@ -597,7 +658,7 @@ fn NativeCapBundle::dispatch_service_op_raw(
         service_err_json("unknown_op")
       }
     }
-    "speech" => self.dispatch_speech_op(op, payload_json)
+    "speech" => self.dispatch_speech_op(state, op, payload_json)
     "gamepad" => {
       let h = self.gamepad_host()
       if service_is_status_op(op) {
@@ -731,6 +792,7 @@ fn wallet_network_from_str(s : String) -> @caps_iap.WalletNetwork {
 ///|
 fn NativeCapBundle::dispatch_iap_op(
   self : NativeCapBundle,
+  state : ServiceDispatchState,
   op : String,
   payload_json : String,
 ) -> String {
@@ -739,7 +801,8 @@ fn NativeCapBundle::dispatch_iap_op(
     return service_status_json(h.is_available())
   }
   match op {
-    "poll_result" | "pollResult" => self.dispatch_poll_result(payload_json)
+    "poll_result" | "pollResult" =>
+      dispatch_poll_result(state, "iap", payload_json)
     "query_products" | "queryProducts" =>
       match service_payload_object(payload_json) {
         None => service_err_json("invalid_json")
@@ -755,7 +818,7 @@ fn NativeCapBundle::dispatch_iap_op(
               }
             None => @caps_iap.IapProductKind::Consumable
           }
-          self.run_async_service_op(fn(done) {
+          run_async_service_op(state, "iap", fn(done) {
             h.query_products(ids, kind, fn(res) {
               let json = match res {
                 Ok(products) => {
@@ -789,7 +852,7 @@ fn NativeCapBundle::dispatch_iap_op(
           match service_str_any(m, ["productId", "product_id", "id"]) {
             None => service_err_json("missing_product_id")
             Some(pid) =>
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "iap", fn(done) {
                 h.launch_purchase(pid, fn(p) {
                   done(service_ok_json([("purchase", iap_purchase_to_json(p))]))
                 })
@@ -804,7 +867,7 @@ fn NativeCapBundle::dispatch_iap_op(
             service_str_any(m, ["purchaseToken", "purchase_token", "token"]) {
             None => service_err_json("missing_purchase_token")
             Some(tok) =>
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "iap", fn(done) {
                 h.acknowledge_purchase(tok, fn(res) {
                   let json = match res {
                     Ok(_) => service_ok_json([])
@@ -816,7 +879,7 @@ fn NativeCapBundle::dispatch_iap_op(
           }
       }
     "restore_purchases" | "restorePurchases" =>
-      self.run_async_service_op(fn(done) {
+      run_async_service_op(state, "iap", fn(done) {
         h.restore_purchases(fn(res) {
           let json = match res {
             Ok(list) =>
@@ -951,6 +1014,7 @@ fn coordinates_to_json(c : @caps_location.Coordinates) -> Json {
 ///|
 fn NativeCapBundle::dispatch_location_op(
   self : NativeCapBundle,
+  state : ServiceDispatchState,
   op : String,
   payload_json : String,
 ) -> String {
@@ -959,14 +1023,15 @@ fn NativeCapBundle::dispatch_location_op(
     return service_status_json(h.is_supported())
   }
   match op {
-    "poll_result" | "pollResult" => self.dispatch_poll_result(payload_json)
-    "drain_events" | "drainEvents" => self.drain_service_events("location")
+    "poll_result" | "pollResult" =>
+      dispatch_poll_result(state, "location", payload_json)
+    "drain_events" | "drainEvents" => drain_service_events(state, "location")
     "locate" =>
       match service_payload_object(payload_json) {
         None => service_err_json("invalid_json")
         Some(m) => {
           let req = parse_location_request(m)
-          self.run_async_service_op(fn(done) {
+          run_async_service_op(state, "location", fn(done) {
             h.locate(req, fn(res) {
               let json = match res {
                 Ok(coords) =>
@@ -984,7 +1049,8 @@ fn NativeCapBundle::dispatch_location_op(
         Some(m) => {
           let req = parse_location_request(m)
           let watch_id = h.start_watch(req, fn(coords) {
-            self.push_service_stream_event(
+            push_service_stream_event(
+              state,
               "location",
               Json::object({
                 "type": Json::string("location"),
@@ -1050,7 +1116,7 @@ fn NativeCapBundle::dispatch_location_op(
         Some(m) =>
           match (service_num_any(m, ["lat"]), service_num_any(m, ["lon"])) {
             (Some(lat), Some(lon)) =>
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "location", fn(done) {
                 h.reverse_geocode(lat, lon, fn(res) {
                   let json = match res {
                     Ok(place) =>
@@ -1092,6 +1158,7 @@ fn ble_peripheral_to_json(p : @caps_bluetooth.BlePeripheral) -> Json {
 ///|
 fn NativeCapBundle::dispatch_bluetooth_op(
   self : NativeCapBundle,
+  state : ServiceDispatchState,
   op : String,
   payload_json : String,
 ) -> String {
@@ -1105,8 +1172,9 @@ fn NativeCapBundle::dispatch_bluetooth_op(
     ])
   }
   match op {
-    "poll_result" | "pollResult" => self.dispatch_poll_result(payload_json)
-    "drain_events" | "drainEvents" => self.drain_service_events("bluetooth")
+    "poll_result" | "pollResult" =>
+      dispatch_poll_result(state, "bluetooth", payload_json)
+    "drain_events" | "drainEvents" => drain_service_events(state, "bluetooth")
     "start_scan" | "startScan" =>
       match service_payload_object(payload_json) {
         None => service_err_json("invalid_json")
@@ -1119,7 +1187,8 @@ fn NativeCapBundle::dispatch_bluetooth_op(
             if in_start.val {
               found.push(pj)
             }
-            self.push_service_stream_event(
+            push_service_stream_event(
+              state,
               "bluetooth",
               Json::object({ "type": Json::string("scan"), "peripheral": pj }),
             )
@@ -1142,7 +1211,7 @@ fn NativeCapBundle::dispatch_bluetooth_op(
           match service_str_any(m, ["peripheralId", "peripheral_id", "id"]) {
             None => service_err_json("missing_peripheral_id")
             Some(pid) =>
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "bluetooth", fn(done) {
                 h.connect(pid, fn(res) {
                   let json = match res {
                     Ok(_) => service_ok_json([])
@@ -1178,7 +1247,7 @@ fn NativeCapBundle::dispatch_bluetooth_op(
               ]),
             ) {
             (Some(pid), Some(sid), Some(cid)) =>
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "bluetooth", fn(done) {
                 h.read_characteristic(pid, sid, cid, fn(res) {
                   let json = match res {
                     Ok(data) =>
@@ -1211,7 +1280,7 @@ fn NativeCapBundle::dispatch_bluetooth_op(
                   @caps_bluetooth.BleWriteMode::WithoutResponse
                 _ => @caps_bluetooth.BleWriteMode::WithResponse
               }
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "bluetooth", fn(done) {
                 h.write_characteristic(pid, sid, cid, data, mode, fn(res) {
                   let json = match res {
                     Ok(_) => service_ok_json([])
@@ -1242,7 +1311,8 @@ fn NativeCapBundle::dispatch_bluetooth_op(
                   "subscribed",
                   Json::boolean(
                     h.subscribe_characteristic(pid, sid, cid, fn(data) {
-                      self.push_service_stream_event(
+                      push_service_stream_event(
+                        state,
                         "bluetooth",
                         Json::object({
                           "type": Json::string("characteristic"),
@@ -1407,6 +1477,7 @@ fn nfc_tag_to_json(tag : @caps_nfc.NfcTag) -> Json {
 ///|
 fn NativeCapBundle::dispatch_nfc_op(
   self : NativeCapBundle,
+  state : ServiceDispatchState,
   op : String,
   payload_json : String,
 ) -> String {
@@ -1415,8 +1486,9 @@ fn NativeCapBundle::dispatch_nfc_op(
     return service_status_json(h.is_available())
   }
   match op {
-    "poll_result" | "pollResult" => self.dispatch_poll_result(payload_json)
-    "drain_events" | "drainEvents" => self.drain_service_events("nfc")
+    "poll_result" | "pollResult" =>
+      dispatch_poll_result(state, "nfc", payload_json)
+    "drain_events" | "drainEvents" => drain_service_events(state, "nfc")
     "start_session" | "startSession" =>
       match service_payload_object(payload_json) {
         None => service_err_json("invalid_json")
@@ -1429,7 +1501,7 @@ fn NativeCapBundle::dispatch_nfc_op(
               "started",
               Json::boolean(
                 h.start_session(alert, fn(tag) {
-                  self.push_service_stream_event("nfc", nfc_tag_to_json(tag))
+                  push_service_stream_event(state, "nfc", nfc_tag_to_json(tag))
                 }),
               ),
             ),
@@ -1456,7 +1528,7 @@ fn NativeCapBundle::dispatch_nfc_op(
                   }
                 }
               }
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "nfc", fn(done) {
                 h.write_ndef(uid_hex, records, fn(res) {
                   let json = match res {
                     Ok(_) => service_ok_json([])
@@ -1478,7 +1550,7 @@ fn NativeCapBundle::dispatch_nfc_op(
               service_bytes_any(m, ["apdu", "bytes", "data"]),
             ) {
             (Some(uid_hex), Some(apdu)) =>
-              self.run_async_service_op(fn(done) {
+              run_async_service_op(state, "nfc", fn(done) {
                 h.transceive_apdu(uid_hex, apdu, fn(res) {
                   let json = match res {
                     Ok(resp) =>
@@ -1509,6 +1581,7 @@ fn tts_voice_to_json(v : @caps_speech.TtsVoice) -> Json {
 ///|
 fn NativeCapBundle::dispatch_speech_op(
   self : NativeCapBundle,
+  state : ServiceDispatchState,
   op : String,
   payload_json : String,
 ) -> String {
@@ -1523,7 +1596,7 @@ fn NativeCapBundle::dispatch_speech_op(
     ])
   }
   match op {
-    "drain_events" | "drainEvents" => self.drain_service_events("speech")
+    "drain_events" | "drainEvents" => drain_service_events(state, "speech")
     "voices" | "voices_for_locale" | "voicesForLocale" =>
       match service_payload_object(payload_json) {
         None => service_err_json("invalid_json")
@@ -1560,7 +1633,8 @@ fn NativeCapBundle::dispatch_speech_op(
           )
           match
             h.start_stt(opts, fn(t) {
-              self.push_service_stream_event(
+              push_service_stream_event(
+                state,
                 "speech",
                 Json::object({
                   "type": Json::string("transcript"),

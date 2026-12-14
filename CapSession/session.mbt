@@ -246,8 +246,11 @@ pub fn SessionScope::child(
     (Some(parent), None) => Some(parent.copy())
     (Some(parent), Some(req)) => {
       let out : Array[String] = []
+      let parent_has_eco_star = parent.contains("ecosystem.*")
       for c in req {
-        if parent.contains(c) && !out.contains(c) {
+        let allowed_by_parent = parent.contains(c) ||
+          (parent_has_eco_star && c.has_prefix("ecosystem."))
+        if allowed_by_parent && !out.contains(c) {
           out.push(c)
         }
       }

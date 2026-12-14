@@ -1826,6 +1826,24 @@ test "CapSession allowed_caps tamper-proofing, SessionScope::child, and dispatch
     open_parent.child(allowed_caps=Some(["origin"])).allowed_caps,
     Some(["origin"]),
   )
+  let eco_parent = @CapSession.SessionScope::new(
+    app_id="eco.parent",
+    allowed_caps=Some(["ecosystem", "ecosystem.*"]),
+  )
+  let eco_child = eco_parent.child(
+    allowed_caps=Some(["ecosystem", "ecosystem.location"]),
+  )
+  assert_eq(
+    eco_child.allowed_caps,
+    Some(["ecosystem", "ecosystem.location"]),
+  )
+  let eco_child_filtered = eco_parent.child(
+    allowed_caps=Some(["ecosystem", "ecosystem.location", "tray"]),
+  )
+  assert_eq(
+    eco_child_filtered.allowed_caps,
+    Some(["ecosystem", "ecosystem.location"]),
+  )
 
   // files.readBytesInto rejects negative index or negative offset with BadArgs.
   let dest = FixedArray::make(4, b'\x00')

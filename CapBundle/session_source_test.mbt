@@ -574,3 +574,430 @@ test "two concurrent CapSessions sharing KvStorageDriver enforce shared 5 MiB qu
   s1.close()
   s2.close()
 }
+
+///|
+priv struct MultiDeferredIapDriver {
+  pending_queries : Array[(Result[Array[@caps_iap.IapProduct], String]) -> Unit]
+}
+
+///|
+impl @caps_iap.IapDriver for MultiDeferredIapDriver with fn is_available(_self) {
+  true
+}
+
+///|
+impl @caps_iap.IapDriver for MultiDeferredIapDriver with fn query_products(
+  self,
+  _ids,
+  _kind,
+  cb,
+) {
+  self.pending_queries.push(cb)
+}
+
+///|
+impl @caps_iap.IapDriver for MultiDeferredIapDriver with fn launch_purchase(
+  _self,
+  _pid,
+  cb,
+) {
+  cb({
+    product_id: "p",
+    purchase_token: "t",
+    order_id: None,
+    acknowledged: false,
+    state: @caps_iap.IapPurchaseState::Cancelled,
+  })
+}
+
+///|
+impl @caps_iap.IapDriver for MultiDeferredIapDriver with fn acknowledge_purchase(
+  _self,
+  _tok,
+  cb,
+) {
+  cb(Ok(()))
+}
+
+///|
+impl @caps_iap.IapDriver for MultiDeferredIapDriver with fn restore_purchases(
+  _self,
+  cb,
+) {
+  cb(Ok([]))
+}
+
+///|
+priv struct DeferredLocationDriver {
+  inner : @caps_location.MemoryLocationDriver
+  pending_locates : Array[(Result[@caps_location.Coordinates, String]) -> Unit]
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn is_supported(
+  _self,
+) {
+  true
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn locate(
+  self,
+  _req,
+  cb,
+) {
+  self.pending_locates.push(cb)
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn start_watch(
+  self,
+  req,
+  cb,
+) {
+  @caps_location.LocationDriver::start_watch(self.inner, req, cb)
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn stop_watch(
+  self,
+  id,
+) {
+  @caps_location.LocationDriver::stop_watch(self.inner, id)
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn add_geofence(
+  self,
+  region,
+) {
+  @caps_location.LocationDriver::add_geofence(self.inner, region)
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn remove_geofence(
+  self,
+  id,
+) {
+  @caps_location.LocationDriver::remove_geofence(self.inner, id)
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn on_geofence(
+  self,
+  cb,
+) {
+  @caps_location.LocationDriver::on_geofence(self.inner, cb)
+}
+
+///|
+impl @caps_location.LocationDriver for DeferredLocationDriver with fn reverse_geocode(
+  self,
+  lat,
+  lon,
+  cb,
+) {
+  @caps_location.LocationDriver::reverse_geocode(self.inner, lat, lon, cb)
+}
+
+///|
+test "two concurrent CapSessions sharing NativeCapBundle isolate pollResult, drainEvents, and wakes" {
+  let iap_drv : MultiDeferredIapDriver = { pending_queries: [] }
+  let loc_inner = @caps_location.MemoryLocationDriver::new(supported=true)
+  let loc_drv : DeferredLocationDriver = {
+    inner: loc_inner,
+    pending_locates: [],
+  }
+  let bundle : @bundle.NativeCapBundle = {
+    ..@bundle.NativeCapBundle::memory(),
+    iap: iap_drv,
+    location: loc_drv,
+  }
+  let wakes_a = Ref(0)
+  let wakes_b = Ref(0)
+  let sess_a = @CapSession.CapSession::new(
+    bundle,
+    scope=@CapSession.SessionScope::new(wake=fn() { wakes_a.val += 1 }),
+  )
+  let sess_b = @CapSession.CapSession::new(
+    bundle,
+    scope=@CapSession.SessionScope::new(wake=fn() { wakes_b.val += 1 }),
+  )
+
+  // Both sessions start an async IAP query and get req_1 in their own state.
+  match
+    sess_a.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("query_products"),
+      Str("{\"ids\":[\"pro\"],\"kind\":\"non_consumable\"}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"pending\":true") && s.contains("req_1"))
+    _ => fail("expected pending req_1 for session A")
+  }
+  match
+    sess_b.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("query_products"),
+      Str("{\"ids\":[\"plus\"],\"kind\":\"non_consumable\"}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"pending\":true") && s.contains("req_1"))
+    _ => fail("expected pending req_1 for session B")
+  }
+  assert_eq(iap_drv.pending_queries.length(), 2)
+
+  // Completing session A wakes only session A and leaves session B pending.
+  (iap_drv.pending_queries[0])(
+    Ok([
+      {
+        id: "pro",
+        title: "Pro",
+        description: "Pro tier",
+        formatted_price: "$4.99",
+        price_micros: 4990000L,
+        currency_code: "USD",
+        kind: @caps_iap.IapProductKind::NonConsumable,
+      },
+    ]),
+  )
+  assert_eq((wakes_a.val, wakes_b.val), (1, 0))
+  assert_eq(
+    sess_b.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":true,\"pending\":true}")),
+  )
+  match
+    sess_a.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"id\":\"pro\""))
+    _ => fail("expected session A to receive pro product")
+  }
+
+  // Completing session B wakes only session B and returns session B's product.
+  (iap_drv.pending_queries[1])(
+    Ok([
+      {
+        id: "plus",
+        title: "Plus",
+        description: "Plus tier",
+        formatted_price: "$9.99",
+        price_micros: 9990000L,
+        currency_code: "USD",
+        kind: @caps_iap.IapProductKind::NonConsumable,
+      },
+    ]),
+  )
+  assert_eq((wakes_a.val, wakes_b.val), (1, 1))
+  match
+    sess_b.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"id\":\"plus\""))
+    _ => fail("expected session B to receive plus product")
+  }
+
+  // Streaming drainEvents and wakes remain isolated per CapSession.
+  match
+    sess_a.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("start_watch"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"watchId\":1"))
+    _ => fail("expected start_watch for session A")
+  }
+  loc_inner.push_location(
+    @caps_location.Coordinates::new(10.5, 20.5, timestamp_ms=1000L),
+  )
+  assert_eq((wakes_a.val, wakes_b.val), (2, 1))
+  assert_eq(
+    sess_b.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("drain_events"),
+      Str("{}"),
+    ]),
+    Ok(Str("{\"ok\":true,\"events\":[],\"dropped\":0}")),
+  )
+  match
+    sess_a.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("drain_events"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("10.5"))
+    _ => fail("expected session A to drain its own location event")
+  }
+
+  // Switching active watch to session B wakes only session B.
+  assert_eq(
+    sess_a.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("stop_watch"),
+      Str("{\"watchId\":1}"),
+    ]),
+    Ok(Str("{\"ok\":true}")),
+  )
+  match
+    sess_b.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("start_watch"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("\"watchId\":2"))
+    _ => fail("expected start_watch for session B")
+  }
+  let wakes_a_before = wakes_a.val
+  let wakes_b_before = wakes_b.val
+  loc_inner.push_location(
+    @caps_location.Coordinates::new(30.5, 40.5, timestamp_ms=2000L),
+  )
+  assert_eq((wakes_a.val, wakes_b.val), (wakes_a_before, wakes_b_before + 1))
+  assert_eq(
+    sess_a.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("drain_events"),
+      Str("{}"),
+    ]),
+    Ok(Str("{\"ok\":true,\"events\":[],\"dropped\":0}")),
+  )
+  match
+    sess_b.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("drain_events"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("30.5"))
+    _ => fail("expected session B to drain its own location event")
+  }
+  sess_a.close()
+  sess_b.close()
+}
+
+///|
+test "ecosystem poll_result enforces service-tag isolation and top-level ecosystem.* gate" {
+  let loc_drv : DeferredLocationDriver = {
+    inner: @caps_location.MemoryLocationDriver::new(supported=true),
+    pending_locates: [],
+  }
+  let bundle : @bundle.NativeCapBundle = {
+    ..@bundle.NativeCapBundle::memory(),
+    location: loc_drv,
+  }
+  let scoped = @CapSession.CapSession::new(
+    bundle,
+    scope=@CapSession.SessionScope::new(
+      allowed_caps=Some(["ecosystem", "ecosystem.iap", "ecosystem.location"]),
+    ),
+  )
+  match
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("locate"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("req_1"))
+    _ => fail("expected pending location req_1")
+  }
+  // Cross-service poll_result fails even while pending.
+  assert_eq(
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"unknown_request\"}")),
+  )
+  // Top-level poll_result / pollResult rejected without ecosystem.*.
+  assert_eq(
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("poll_result"),
+      Str(""),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"permission_denied\"}")),
+  )
+  assert_eq(
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("pollResult"),
+      Str(""),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"permission_denied\"}")),
+  )
+
+  // Complete location request; cross-service poll_result must neither read nor consume it.
+  (loc_drv.pending_locates[0])(
+    Ok(@caps_location.Coordinates::new(48.8566, 2.3522, timestamp_ms=3000L)),
+  )
+  assert_eq(
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"unknown_request\"}")),
+  )
+  assert_eq(
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("poll_result"),
+      Str(""),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"permission_denied\"}")),
+  )
+  match
+    scoped.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("48.8566"))
+    _ => fail("expected location.poll_result to return intact result")
+  }
+  scoped.close()
+
+  // With ecosystem.* allowed, top-level poll_result works while cross-service poll_result still rejects.
+  let star = @CapSession.CapSession::new(
+    bundle,
+    scope=@CapSession.SessionScope::new(
+      allowed_caps=Some(["ecosystem", "ecosystem.*"]),
+    ),
+  )
+  match
+    star.dispatch("ecosystem", "dispatch", [
+      Str("location"),
+      Str("locate"),
+      Str("{}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("req_1"))
+    _ => fail("expected pending location req_1 on wildcard session")
+  }
+  (loc_drv.pending_locates[1])(
+    Ok(@caps_location.Coordinates::new(51.5074, -0.1278, timestamp_ms=4000L)),
+  )
+  assert_eq(
+    star.dispatch("ecosystem", "dispatch", [
+      Str("iap"),
+      Str("poll_result"),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]),
+    Ok(Str("{\"ok\":false,\"error\":\"unknown_request\"}")),
+  )
+  match
+    star.dispatch("ecosystem", "dispatch", [
+      Str("poll_result"),
+      Str(""),
+      Str("{\"requestId\":\"req_1\"}"),
+    ]) {
+    Ok(Str(s)) => assert_true(s.contains("51.5074"))
+    _ => fail("expected top-level poll_result to succeed with ecosystem.*")
+  }
+  star.close()
+}

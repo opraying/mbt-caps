@@ -215,13 +215,16 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
       @CapSession.files_cap_mount(driver=Some(fp_driver)),
     )
   }
+  let service_state = ServiceDispatchState::new(wake=fn() { session.wake() })
   let (eco_fallback, eco_names) : (
     ((String, String, String) -> String)?,
     Array[String],
   ) = match scope.allowed_caps {
     None =>
       (
-        Some(fn(srv, op, payload) { self.dispatch_service_op(srv, op, payload) }),
+        Some(fn(srv, op, payload) {
+          self.dispatch_service_op_with_state(service_state, srv, op, payload)
+        }),
         NativeCapBundle::service_names(),
       )
     Some(allowlist) => {
@@ -231,10 +234,17 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
       })
       (
         Some(fn(srv, op, payload) {
-          if !is_ecosystem_service_allowed(allowed, srv) {
+          if (srv == "poll_result" || srv == "pollResult") &&
+            !allowed.contains("ecosystem.*") {
             return @CapSession.ecosystem_error_json("permission_denied")
           }
-          self.dispatch_service_op(srv, op, payload)
+          self.dispatch_service_op_with_state(
+            service_state,
+            srv,
+            op,
+            payload,
+            allowlist=allowed,
+          )
         }),
         names,
       )
