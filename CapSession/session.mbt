@@ -29,6 +29,24 @@ pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession] = @CapMount.CapSlot::ne
 )
 
 ///|
+/// Built-in typed slot for the per-session file dialog / message box host.
+pub let dialog_slot : @CapMount.CapSlot[@DesktopIo.DialogHost] = @CapMount.CapSlot::new(
+  "dialog",
+)
+
+///|
+/// Built-in typed slot for the per-session OS notification host.
+pub let notifications_slot : @CapMount.CapSlot[@DesktopIo.NotificationHost] = @CapMount.CapSlot::new(
+  "notifications",
+)
+
+///|
+/// Built-in typed slot for the per-session window file drop stream.
+pub let dnd_slot : @CapMount.CapSlot[@DesktopIo.DndSession] = @CapMount.CapSlot::new(
+  "dnd",
+)
+
+///|
 /// Event emitted by `CapSession::pump`, qualified by capability namespace.
 #derive(Eq, Debug)
 pub(all) struct NamespacedCapEvent {
@@ -204,7 +222,8 @@ pub fn CapSession::new(
 
 ///|
 /// Mount the standard capabilities (`tray`, `hotkeys`, `appLinks`, `clipboard`,
-/// `intl`) using the same generic `mount` path available to any capability.
+/// `intl`, `dialog`, `notifications`, `dnd`) using the same generic `mount`
+/// path available to any capability.
 pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
   let prefix = self.scope.prefix()
   self.mount(
@@ -224,6 +243,18 @@ pub fn CapSession::mount_default_caps(self : CapSession) -> Unit {
     @Clipboard.clipboard_cap_mount(driver=Some(self.bundle.clipboard)),
   )
   self.mount(intl_slot, @Intl.intl_cap_mount())
+  self.mount(
+    dialog_slot,
+    @DesktopIo.dialog_cap_mount(driver=Some(self.bundle.dialog)),
+  )
+  self.mount(
+    notifications_slot,
+    @DesktopIo.notifications_cap_mount(
+      driver=Some(self.bundle.notification),
+      prefix~,
+    ),
+  )
+  self.mount(dnd_slot, @DesktopIo.dnd_cap_mount(self.bundle.dnd_host))
 }
 
 ///|

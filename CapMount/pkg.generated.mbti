@@ -59,12 +59,13 @@ pub(all) struct CapMount[H] {
   take_events : (H) -> Array[CapEvent]
   has_pending : (H) -> Bool
   on_reload : ReloadPolicy
+  reload_host : ((H) -> Unit)?
   destroy : (H) -> Unit
   eager : Bool
 }
 pub fn[H] CapMount::erase(Self[H], slot? : CapSlot[H]) -> AnyMountedCap
 pub fn[H] CapMount::instance(Self[H]) -> MountedCap[H]
-pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H) -> Unit)?, step_frame? : ((H) -> Bool)?, take_events? : (H) -> Array[CapEvent], has_pending? : (H) -> Bool, on_reload? : ReloadPolicy, destroy? : (H) -> Unit, eager? : Bool) -> Self[H]
+pub fn[H] CapMount::new(@CapTable.CapTable[H], make_host~ : () -> H, pump? : ((H) -> Unit)?, step_frame? : ((H) -> Bool)?, take_events? : (H) -> Array[CapEvent], has_pending? : (H) -> Bool, on_reload? : ReloadPolicy, reload_host? : ((H) -> Unit)?, destroy? : (H) -> Unit, eager? : Bool) -> Self[H]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CapOpMeta {

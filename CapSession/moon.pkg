@@ -9,6 +9,7 @@ import {
   "opraying/caps/Hotkeys",
   "opraying/caps/AppLinks",
   "opraying/caps/Clipboard",
+  "opraying/caps/DesktopIo",
   "opraying/caps/Intl",
 }
 

@@ -4,6 +4,8 @@ package "opraying/caps/DesktopIo"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "opraying/caps/CapMount",
+  "opraying/caps/CapTable",
 }
 
 // Values
@@ -35,7 +37,15 @@ pub fn desktop_io_queue_dialog_response(String) -> Int32
 
 pub fn desktop_io_reset() -> Unit
 
+pub fn dialog_cap_mount(driver? : &DialogDriver?) -> @CapMount.CapMount[DialogHost]
+
+pub fn dialog_cap_table() -> @CapTable.CapTable[DialogHost]
+
 pub fn dialog_result_json(DialogResult) -> @json.Json
+
+pub fn dnd_cap_mount(DndHost) -> @CapMount.CapMount[DndSession]
+
+pub fn dnd_cap_table() -> @CapTable.CapTable[DndSession]
 
 pub fn document_content_hash(String) -> String
 
@@ -48,6 +58,10 @@ pub fn encode_notification_event(NotificationEvent) -> @json.Json
 pub fn encode_notification_events_json(Array[NotificationEvent]) -> String
 
 pub fn notification_spec_json_str(NotificationSpec) -> String
+
+pub fn notifications_cap_mount(driver? : &NotificationDriver?, prefix? : String) -> @CapMount.CapMount[NotificationHost]
+
+pub fn notifications_cap_table() -> @CapTable.CapTable[NotificationHost]
 
 pub fn open_file_dialog_spec_json_str(OpenFileDialogSpec) -> String
 

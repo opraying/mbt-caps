@@ -462,5 +462,13 @@ test "CapSession mounts default clipboard and intl via CapSlot and includes them
   let dts = s.to_host_caps_dts()
   assert_true(dts.contains("export declare namespace clipboard {"))
   assert_true(dts.contains("export declare namespace intl {"))
+  assert_true(dts.contains("export declare namespace dialog {"))
+  assert_true(dts.contains("export declare namespace notifications {"))
+  assert_true(dts.contains("export declare namespace dnd {"))
+  let _ = s.host(@CapSession.dialog_slot).unwrap()
+  let _ = s.host(@CapSession.notifications_slot).unwrap()
+  let dnd = s.host(@CapSession.dnd_slot).unwrap()
+  assert_true(dnd.is_attached())
   s.close()
+  assert_false(dnd.is_attached())
 }

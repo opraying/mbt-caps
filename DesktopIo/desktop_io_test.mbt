@@ -380,3 +380,62 @@ test "NotificationSession and DndSession isolate close_all and reload per sessio
   assert_false(ds1.is_attached())
   ds2.reset_for_reload()
 }
+
+///|
+test "DesktopIo CapTables and mounts support dialog, notifications reload, dnd reload_host/detach, and to_dts" {
+  let dlg_mount = @desktop_io.dialog_cap_mount()
+  let dlg_live = dlg_mount.instance()
+  assert_true(
+    dlg_live.dispatch("openFile", [Str("{\"title\":\"Pick\"}")])
+    is Ok(Str(_)),
+  )
+  assert_true(
+    dlg_live.dispatch("messageBox", [Str("{\"message\":\"Ok?\",\"buttons\":[\"OK\"]}")])
+    is Ok(Str(_)),
+  )
+  dlg_live.close()
+
+  let ndrv = @desktop_io.MemoryNotificationDriver::new()
+  let n_mount = @desktop_io.notifications_cap_mount(
+    driver=Some(ndrv),
+    prefix="s1:",
+  )
+  let n_live = n_mount.instance()
+  assert_eq(
+    n_live.dispatch(
+      "show",
+      [Str("{\"id\":\"n1\",\"title\":\"T1\",\"body\":\"B1\"}")],
+    ),
+    Ok(Bool(true)),
+  )
+  assert_eq(n_live.dispatch("activeIds", []), Ok(Str("[\"n1\"]")))
+  n_live.reload()
+  assert_eq(ndrv.active_specs().length(), 0)
+  n_live.close()
+
+  let dnd_host = @desktop_io.DndHost::new()
+  let dnd_mount = @desktop_io.dnd_cap_mount(dnd_host)
+  let dnd_live = dnd_mount.instance()
+  let sess = dnd_live.host()
+  assert_true(sess.is_attached())
+  dnd_host.push_event({
+    kind: @desktop_io.FileDropEventKind::Drop,
+    x: 1.0,
+    y: 2.0,
+    paths: ["/tmp/drop.txt"],
+    mime_types: [],
+  })
+  assert_eq(dnd_live.dispatch_ordinal(1, []), Ok(Int(1))) // pendingLen
+  dnd_live.reload()
+  assert_true(sess.is_attached())
+  assert_eq(dnd_live.dispatch_ordinal(1, []), Ok(Int(0)))
+  dnd_live.close()
+  assert_false(sess.is_attached())
+
+  let dlg_dts = @desktop_io.dialog_cap_table().to_dts()
+  assert_true(dlg_dts.contains("export declare namespace dialog {"))
+  let notif_dts = @desktop_io.notifications_cap_table().to_dts()
+  assert_true(notif_dts.contains("export declare namespace notifications {"))
+  let dnd_dts = @desktop_io.dnd_cap_table().to_dts()
+  assert_true(dnd_dts.contains("export declare namespace dnd {"))
+}

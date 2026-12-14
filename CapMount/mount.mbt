@@ -42,6 +42,7 @@ pub(all) struct CapMount[H] {
   take_events : (H) -> Array[CapEvent]
   has_pending : (H) -> Bool
   on_reload : ReloadPolicy
+  reload_host : ((H) -> Unit)?
   destroy : (H) -> Unit
   eager : Bool
 }
@@ -55,6 +56,7 @@ pub fn[H] CapMount::new(
   take_events~ : (H) -> Array[CapEvent] = fn(_) { [] },
   has_pending~ : (H) -> Bool = fn(_) { false },
   on_reload~ : ReloadPolicy = Destroy,
+  reload_host~ : ((H) -> Unit)? = None,
   destroy~ : (H) -> Unit = fn(_) { () },
   eager~ : Bool = false,
 ) -> CapMount[H] {
@@ -66,6 +68,7 @@ pub fn[H] CapMount::new(
     take_events,
     has_pending,
     on_reload,
+    reload_host,
     destroy,
     eager,
   }
@@ -164,10 +167,11 @@ pub fn[H] MountedCap::has_pending(self : MountedCap[H]) -> Bool {
 }
 
 ///|
-/// Apply the reload policy.
+/// Apply the reload policy (`reload_host` overrides `on_reload`/`destroy` when set).
 pub fn[H] MountedCap::reload(self : MountedCap[H]) -> Unit {
-  match (self.mount.on_reload, self.host) {
-    (Destroy, Some(h)) => (self.mount.destroy)(h)
+  match (self.mount.reload_host, self.mount.on_reload, self.host) {
+    (Some(f), _, Some(h)) => f(h)
+    (None, Destroy, Some(h)) => (self.mount.destroy)(h)
     _ => ()
   }
 }

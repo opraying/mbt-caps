@@ -8,6 +8,7 @@ import {
   "opraying/caps/CapBundle",
   "opraying/caps/CapMount",
   "opraying/caps/Clipboard",
+  "opraying/caps/DesktopIo",
   "opraying/caps/Fs",
   "opraying/caps/Hotkeys",
   "opraying/caps/Intl",
@@ -20,9 +21,15 @@ pub let app_links_slot : @CapMount.CapSlot[@AppLinks.AppLinksSession]
 
 pub let clipboard_slot : @CapMount.CapSlot[@Clipboard.ClipboardSession]
 
+pub let dialog_slot : @CapMount.CapSlot[@DesktopIo.DialogHost]
+
+pub let dnd_slot : @CapMount.CapSlot[@DesktopIo.DndSession]
+
 pub let hotkeys_slot : @CapMount.CapSlot[@Hotkeys.HotkeyHost]
 
 pub let intl_slot : @CapMount.CapSlot[@Intl.IntlSession]
+
+pub let notifications_slot : @CapMount.CapSlot[@DesktopIo.NotificationHost]
 
 pub let tray_slot : @CapMount.CapSlot[@Tray.TraySession]
 
