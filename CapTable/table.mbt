@@ -1,4 +1,23 @@
 ///|
+/// Host-provided mutable destination byte buffer for ops declaring `output_arg`.
+pub(all) struct OutputBuffer {
+  byte_length : () -> Result[Int32, String]
+  write : (Bytes) -> Result[Int32, String]
+}
+
+///|
+let active_output_buf : Ref[OutputBuffer?] = Ref(None)
+
+///|
+let active_parsed_json : Ref[Array[Json?]?] = Ref(None)
+
+///|
+/// Return the currently scoped `OutputBuffer` inside a `dispatch_ordinal_with_output` call.
+pub fn active_output_buffer() -> OutputBuffer? {
+  active_output_buf.val
+}
+
+///|
 /// One op of a capability namespace: its typed signature and handler.
 ///
 /// `dispatch` checks the guest arguments against `args` before calling
@@ -12,6 +31,7 @@ pub(all) struct OpSpec[H] {
   ret : TypeDesc
   doc : String
   hidden : Bool
+  output_arg : Int32
   handler : (H, Array[@HostValue.HostArg]) -> Result[
     @HostValue.HostRet,
     @HostValue.HostError,
@@ -26,12 +46,13 @@ pub fn[H] OpSpec::new(
   ret~ : TypeDesc = Void,
   doc~ : String = "",
   hidden~ : Bool = false,
+  output_arg~ : Int32 = -1,
   handler : (H, Array[@HostValue.HostArg]) -> Result[
     @HostValue.HostRet,
     @HostValue.HostError,
   ],
 ) -> OpSpec[H] {
-  { name, args, variadic_tail, ret, doc, hidden, handler, }
+  { name, args, variadic_tail, ret, doc, hidden, output_arg, handler, }
 }
 
 ///|
@@ -202,14 +223,18 @@ pub fn[H] CapTable::check_args(
 ) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
   match self.find(op) {
     Some(spec) =>
-      check_op_args(
-        self.ns,
-        spec.name,
-        spec.args,
-        spec.variadic_tail,
-        args,
-        self.types,
-      )
+      match
+        check_op_args(
+          self.ns,
+          spec.name,
+          spec.args,
+          spec.variadic_tail,
+          args,
+          self.types,
+        ) {
+        Ok((checked, _)) => Ok(checked)
+        Err(e) => Err(e)
+      }
     None => Err(@HostValue.HostError::unsupported_op("\{self.ns}.\{op}"))
   }
 }
@@ -222,6 +247,7 @@ fn[H] dispatch_spec(
   host : H,
   args : Array[@HostValue.HostArg],
   types : Array[NamedType],
+  output~ : OutputBuffer? = None,
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
   match check_op_args(
     ns,
@@ -230,8 +256,20 @@ fn[H] dispatch_spec(
     spec.variadic_tail,
     args,
     types,
+    output_arg=spec.output_arg,
+    has_output=output is Some(_),
   ) {
-    Ok(checked) => (spec.handler)(host, checked)
+    Ok((checked, parsed)) => {
+      let prev_json = active_parsed_json.val
+      let prev_out = active_output_buf.val
+      active_parsed_json.val = parsed
+      active_output_buf.val = if spec.output_arg >= 0 { output } else { None }
+      defer {
+        active_parsed_json.val = prev_json
+        active_output_buf.val = prev_out
+      }
+      (spec.handler)(host, checked)
+    }
     Err(e) => Err(e)
   }
 }
@@ -259,10 +297,23 @@ pub fn[H] CapTable::dispatch_ordinal(
   ord : Int32,
   args : Array[@HostValue.HostArg],
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
+  self.dispatch_ordinal_with_output(host, ord, args, None)
+}
+
+///|
+/// O(1) ordinal-indexed dispatch with an optional mutable host output buffer
+/// scoped to `active_output_buffer()` for ops declaring `output_arg >= 0`.
+pub fn[H] CapTable::dispatch_ordinal_with_output(
+  self : CapTable[H],
+  host : H,
+  ord : Int32,
+  args : Array[@HostValue.HostArg],
+  output : OutputBuffer?,
+) -> Result[@HostValue.HostRet, @HostValue.HostError] {
   if ord < 0 || ord >= self.ops.length() {
     return Err(@HostValue.HostError::unsupported_op("\{self.ns}.#\{ord}"))
   }
-  dispatch_spec(self.ns, self.ops[ord], host, args, self.types)
+  dispatch_spec(self.ns, self.ops[ord], host, args, self.types, output~)
 }
 
 ///|
@@ -297,7 +348,9 @@ fn check_op_args(
   variadic_tail : TypeDesc?,
   args : Array[@HostValue.HostArg],
   types : Array[NamedType],
-) -> Result[Array[@HostValue.HostArg], @HostValue.HostError] {
+  output_arg~ : Int32 = -1,
+  has_output~ : Bool = false,
+) -> Result[(Array[@HostValue.HostArg], Array[Json?]?), @HostValue.HostError] {
   let n = params.length()
   if variadic_tail is None && args.length() > n {
     return Err(
@@ -307,14 +360,45 @@ fn check_op_args(
     )
   }
   if n == 0 && args.is_empty() {
-    return Ok(args)
+    return Ok((args, None))
   }
   let mut copied : Array[@HostValue.HostArg]? = None
+  let mut parsed_slots : Array[Json?]? = None
+  let record_parsed = fn(idx : Int32, pj : Json?) {
+    if pj is Some(_) {
+      let slots = match parsed_slots {
+        Some(s) => s
+        None => {
+          let s : Array[Json?] = []
+          parsed_slots = Some(s)
+          s
+        }
+      }
+      while slots.length() <= idx {
+        slots.push(None)
+      }
+      slots[idx] = pj
+    }
+  }
   for i = 0; i < n; i = i + 1 {
     let (name, ty) = params[i]
     let arg = if i < args.length() { args[i] } else { Undef }
+    if has_output && i == output_arg {
+      if i >= args.length() {
+        return Err(
+          @HostValue.HostError::bad_args(
+            "\{ns}.\{op}: argument \{i + 1} (\{name}) expects output buffer, got undefined",
+          ),
+        )
+      }
+      if copied is Some(out) {
+        out.push(arg)
+      }
+      continue
+    }
     match check_arg(ty, arg, types) {
-      Ok(v) =>
+      Ok((v, pj)) => {
+        record_parsed(i, pj)
         match copied {
           Some(out) => out.push(v)
           None =>
@@ -327,6 +411,7 @@ fn check_op_args(
               copied = Some(out)
             }
         }
+      }
       Err(why) =>
         return Err(
           @HostValue.HostError::bad_args(
@@ -339,7 +424,8 @@ fn check_op_args(
     for k = n; k < args.length(); k = k + 1 {
       let arg = args[k]
       match check_arg(tail_ty, arg, types) {
-        Ok(v) =>
+        Ok((v, pj)) => {
+          record_parsed(k, pj)
           match copied {
             Some(out) => out.push(v)
             None =>
@@ -352,6 +438,7 @@ fn check_op_args(
                 copied = Some(out)
               }
           }
+        }
         Err(why) =>
           return Err(
             @HostValue.HostError::bad_args(
@@ -362,8 +449,8 @@ fn check_op_args(
     }
   }
   match copied {
-    Some(out) => Ok(out)
-    None => Ok(args)
+    Some(out) => Ok((out, parsed_slots))
+    None => Ok((args, parsed_slots))
   }
 }
 
@@ -384,39 +471,39 @@ fn check_arg(
   ty : TypeDesc,
   arg : @HostValue.HostArg,
   types : Array[NamedType],
-) -> Result[@HostValue.HostArg, String] {
+) -> Result[(@HostValue.HostArg, Json?), String] {
   let resolved = match resolve(ty, types) {
     Ok(t) => t
     Err(e) => return Err(e)
   }
   let expected = fn() { Err("expects \{ty.label()}, got \{arg_kind(arg)}") }
   match (resolved, arg) {
-    (Opt(_), Undef | Null) => Ok(Undef)
+    (Opt(_), Undef | Null) => Ok((Undef, None))
     (Opt(inner), _) => check_arg(inner, arg, types)
-    (Str, Str(_)) => Ok(arg)
-    (Num, Number(_)) => Ok(arg)
+    (Str, Str(_)) => Ok((arg, None))
+    (Num, Number(_)) => Ok((arg, None))
     (Int, Number(n)) =>
       if is_int32(n) {
-        Ok(arg)
+        Ok((arg, None))
       } else {
         Err("expects integer, got \{n}")
       }
     (Int53, Number(n)) =>
       if is_int53(n) {
-        Ok(arg)
+        Ok((arg, None))
       } else {
         Err("expects safe integer, got \{n}")
       }
-    (Bool, Bool(_)) => Ok(arg)
+    (Bool, Bool(_)) => Ok((arg, None))
     // Legacy wire spellings of a boolean (string-only bridges, 0/1 flags).
-    (Bool, Number(n)) => Ok(Bool(n != 0.0))
-    (Bool, Str("true")) => Ok(Bool(true))
-    (Bool, Str("false")) => Ok(Bool(false))
-    (Bytes, Bytes(_)) => Ok(arg)
-    (BytesOrStr, Bytes(_)) | (BytesOrStr, Str(_)) => Ok(arg)
+    (Bool, Number(n)) => Ok((Bool(n != 0.0), None))
+    (Bool, Str("true")) => Ok((Bool(true), None))
+    (Bool, Str("false")) => Ok((Bool(false), None))
+    (Bytes, Bytes(_)) => Ok((arg, None))
+    (BytesOrStr, Bytes(_)) | (BytesOrStr, Str(_)) => Ok((arg, None))
     (Enum(cases), Str(s)) =>
       if cases.contains(s) {
-        Ok(arg)
+        Ok((arg, None))
       } else {
         Err("expects \{resolved.label()}, got \"\{s}\"")
       }
@@ -425,7 +512,7 @@ fn check_arg(
         _ => return Err("expects \{ty.label()} as JSON, got invalid JSON")
       }
       match resolved.check_json(parsed, types~, at="value") {
-        Ok(_) => Ok(arg)
+        Ok(_) => Ok((arg, Some(parsed)))
         Err(e) => Err("is not \{ty.label()}: \{e}")
       }
     }
@@ -468,6 +555,16 @@ pub fn arg_opt_str(
 /// The checked structured argument at `index` (JSON text) parsed, `Null`
 /// when absent.
 pub fn arg_json(args : ArrayView[@HostValue.HostArg], index : Int32) -> Json {
+  match active_parsed_json.val {
+    Some(slots) =>
+      if index >= 0 && index < slots.length() {
+        match slots[index] {
+          Some(parsed) => return parsed
+          None => ()
+        }
+      }
+    None => ()
+  }
   match arg_opt_str(args, index) {
     Some(text) => @json.parse(text) catch { _ => Json::null() }
     None => Json::null()

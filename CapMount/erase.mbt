@@ -63,6 +63,7 @@ pub(all) struct CapOpMeta {
   ret : @CapTable.TypeDesc
   doc : String
   hidden : Bool
+  output_arg : Int32
 }
 
 ///|
@@ -87,6 +88,11 @@ pub struct AnyMountedCap {
     @HostValue.HostRet,
     @HostValue.HostError,
   ]
+  dispatch_ordinal_with_output : (
+    Int32,
+    Array[@HostValue.HostArg],
+    @CapTable.OutputBuffer?,
+  ) -> Result[@HostValue.HostRet, @HostValue.HostError]
   pump : () -> Array[CapEvent]
   take_events : () -> Array[CapEvent]
   step_frame : () -> Bool
@@ -99,6 +105,12 @@ pub struct AnyMountedCap {
 ///|
 pub fn AnyMountedCap::op_names(self : AnyMountedCap) -> Array[String] {
   self.ops.map(fn(op) { op.name })
+}
+
+///|
+/// Output-buffer argument index per op ordinal (`-1` when the op takes no output buffer).
+pub fn AnyMountedCap::op_outputs(self : AnyMountedCap) -> Array[Int32] {
+  self.ops.map(fn(op) { op.output_arg })
 }
 
 ///|
@@ -139,6 +151,7 @@ fn[H] build_any_mounted(
       ret: op.ret,
       doc: op.doc,
       hidden: op.hidden,
+      output_arg: op.output_arg,
     }
   })
   {
@@ -154,6 +167,9 @@ fn[H] build_any_mounted(
     ensure_live: fn() { ignore(cap.host()) },
     dispatch: fn(op, args) { cap.dispatch(op, args) },
     dispatch_ordinal: fn(ord, args) { cap.dispatch_ordinal(ord, args) },
+    dispatch_ordinal_with_output: fn(ord, args, output) {
+      cap.dispatch_ordinal_with_output(ord, args, output)
+    },
     pump: fn() { cap.pump() },
     take_events: fn() { cap.take_events() },
     step_frame: fn() { cap.step_frame() },

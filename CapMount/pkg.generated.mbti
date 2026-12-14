@@ -27,6 +27,7 @@ pub struct AnyMountedCap {
   ensure_live : () -> Unit
   dispatch : (String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
   dispatch_ordinal : (Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+  dispatch_ordinal_with_output : (Int32, Array[@HostValue.HostArg], @CapTable.OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
   pump : () -> Array[CapEvent]
   take_events : () -> Array[CapEvent]
   step_frame : () -> Bool
@@ -38,6 +39,7 @@ pub struct AnyMountedCap {
 pub fn AnyMountedCap::event(Self, String) -> @CapTable.EventSpec?
 pub fn[H] AnyMountedCap::host(Self, CapSlot[H]) -> H?
 pub fn AnyMountedCap::op_names(Self) -> Array[String]
+pub fn AnyMountedCap::op_outputs(Self) -> Array[Int32]
 pub fn AnyMountedCap::to_dts(Self) -> String
 pub fn AnyMountedCap::to_mbt_js_facade(Self, zero_copy_input_bytes? : Bool) -> String
 
@@ -75,6 +77,7 @@ pub(all) struct CapOpMeta {
   ret : @CapTable.TypeDesc
   doc : String
   hidden : Bool
+  output_arg : Int32
 }
 
 pub struct CapSlot[H] {
@@ -94,6 +97,7 @@ pub struct MountedCap[H] {
 pub fn[H] MountedCap::close(Self[H]) -> Unit
 pub fn[H] MountedCap::dispatch(Self[H], String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn[H] MountedCap::dispatch_ordinal(Self[H], Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn[H] MountedCap::dispatch_ordinal_with_output(Self[H], Int32, Array[@HostValue.HostArg], @CapTable.OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn[H] MountedCap::erase(Self[H], CapSlot[H]) -> AnyMountedCap
 pub fn[H] MountedCap::erase_untyped(Self[H]) -> AnyMountedCap
 pub fn[H] MountedCap::has_pending(Self[H]) -> Bool

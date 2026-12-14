@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn active_output_buffer() -> OutputBuffer?
+
 pub fn arg_int(ArrayView[@HostValue.HostArg], Int32) -> Int32
 
 pub fn arg_int64(ArrayView[@HostValue.HostArg], Int32) -> Int64
@@ -41,6 +43,7 @@ pub fn[H] CapTable::check_args(Self[H], String, Array[@HostValue.HostArg]) -> Re
 pub fn[H] CapTable::check_payload(Self[H], String, @json.Json) -> Result[Unit, String]
 pub fn[H] CapTable::dispatch(Self[H], H, String, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn[H] CapTable::dispatch_ordinal(Self[H], H, Int32, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
+pub fn[H] CapTable::dispatch_ordinal_with_output(Self[H], H, Int32, Array[@HostValue.HostArg], OutputBuffer?) -> Result[@HostValue.HostRet, @HostValue.HostError]
 pub fn[H] CapTable::event(Self[H], String) -> EventSpec?
 pub fn[H] CapTable::find(Self[H], String) -> OpSpec[H]?
 pub fn[H] CapTable::names(Self[H]) -> Array[String]
@@ -92,9 +95,15 @@ pub(all) struct OpSpec[H] {
   ret : TypeDesc
   doc : String
   hidden : Bool
+  output_arg : Int32
   handler : (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]
 }
-pub fn[H] OpSpec::new(String, args? : Array[(String, TypeDesc)], variadic_tail? : TypeDesc?, ret? : TypeDesc, doc? : String, hidden? : Bool, (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]) -> Self[H]
+pub fn[H] OpSpec::new(String, args? : Array[(String, TypeDesc)], variadic_tail? : TypeDesc?, ret? : TypeDesc, doc? : String, hidden? : Bool, output_arg? : Int32, (H, Array[@HostValue.HostArg]) -> Result[@HostValue.HostRet, @HostValue.HostError]) -> Self[H]
+
+pub(all) struct OutputBuffer {
+  byte_length : () -> Result[Int32, String]
+  write : (Bytes) -> Result[Int32, String]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TypeDesc {

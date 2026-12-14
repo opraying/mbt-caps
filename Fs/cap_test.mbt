@@ -57,5 +57,52 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
   assert_true(inst.dispatch("poll", []) is Ok(ExternalBytes(_)))
   assert_false(inst.has_pending())
   assert_eq(inst.dispatch("poll", []), Ok(Undef))
+  let erased = mount.erase()
+  assert_eq((erased.dispatch)("mkdir", [Str("erased")]), Ok(Int(0)))
+  assert_eq(
+    (erased.dispatch)("write", [Str("erased/a.txt"), Str("hello-fs"), Number(0.0)]),
+    Ok(Int(0)),
+  )
+  let ord = erased.ops.search_by(fn(op) { op.name == "readInto" }).unwrap()
+  assert_eq(erased.op_outputs()[ord], 2)
+  let dest = FixedArray::make(5, b'\x00')
+  let out_buf : @cap_table.OutputBuffer = {
+    byte_length: fn() { Ok(dest.length()) },
+    write: fn(data) {
+      let n = if data.length() > dest.length() { dest.length() } else { data.length() }
+      for i = 0; i < n; i = i + 1 {
+        dest[i] = data[i]
+      }
+      Ok(n)
+    },
+  }
+  assert_eq(
+    (erased.dispatch_ordinal_with_output)(
+      ord,
+      [Str("erased/a.txt"), Number(0.0), Undef],
+      Some(out_buf),
+    ),
+    Ok(Str("{\"n\":5,\"size\":8,\"eof\":false}")),
+  )
+  assert_eq(Bytes::from_array(dest), b"hello")
+  assert_eq(
+    (erased.dispatch_ordinal_with_output)(
+      ord,
+      [Str("erased/a.txt"), Number(5.0), Undef],
+      Some(out_buf),
+    ),
+    Ok(Str("{\"n\":3,\"size\":8,\"eof\":true}")),
+  )
+  assert_eq(Bytes::from_array(dest[:3]), b"-fs")
+  match
+    (erased.dispatch_ordinal_with_output)(
+      ord,
+      [Str("erased/missing.txt"), Number(0.0), Undef],
+      Some(out_buf),
+    ) {
+    Ok(Str(json)) => assert_true(json.contains("\"error\""))
+    _ => fail("expected error json for missing file")
+  }
+  (erased.close)()
   inst.close()
 }

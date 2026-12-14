@@ -949,14 +949,14 @@ test "CapSession mounts origin, defaults, secrets, net, io, files, and ecosystem
   }
 
   // Origin & defaults share KV + runtime app_id / cpu_count
-  s.set_runtime_app_id(Some("app.wave15"))
+  s.set_runtime_app_id(Some("app.transport"))
   s.set_runtime_cpu_count(Some(fn() { 8 }))
   assert_eq(s.dispatch("origin", "set", [Str("k"), Str("v")]), Ok(Void))
   assert_eq(s.dispatch("origin", "get", [Str("k")]), Ok(Str("v")))
   assert_eq(s.dispatch("defaults", "set", [Str("theme"), Str("dark")]), Ok(Str("dark")))
   assert_eq(s.dispatch("defaults", "get", [Str("theme")]), Ok(Str("dark")))
   match s.dispatch("origin", "info", []) {
-    Ok(Str(j)) => assert_true(j.contains("app.wave15") && j.contains("\"cores\":8"))
+    Ok(Str(j)) => assert_true(j.contains("app.transport") && j.contains("\"cores\":8"))
     _ => fail("expected origin info json")
   }
   let big = "a".repeat(5 * 1024 * 1024 + 10)

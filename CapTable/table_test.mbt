@@ -597,3 +597,73 @@ test "TypeDesc::BytesOrStr and OpSpec::variadic_tail validate runtime args and e
   assert_false(@CapTable.EventSpec::new("tick", Str).raw_payload)
   assert_true(@CapTable.EventSpec::new("filePanel", Str, raw_payload=true).raw_payload)
 }
+
+///|
+test "CapTable caches validated Json parse and scopes OutputBuffer across dispatch_ordinal_with_output" {
+  let out_storage = FixedArray::make(8, b'\x00')
+  let out_buf : @CapTable.OutputBuffer = {
+    byte_length: fn() { Ok(out_storage.length()) },
+    write: fn(data) {
+      let n = if data.length() > out_storage.length() {
+        out_storage.length()
+      } else {
+        data.length()
+      }
+      for i = 0; i < n; i = i + 1 {
+        out_storage[i] = data[i]
+      }
+      Ok(n)
+    },
+  }
+  let t : @CapTable.CapTable[Ref[Int32]] = @CapTable.CapTable::new(
+    "buf.test",
+    [
+      @CapTable.OpSpec::new(
+        "echoJson",
+        args=[("payload", Record([@CapTable.Field::new("k", Str)]))],
+        ret=Str,
+        fn(_, args) {
+          match @CapTable.arg_json(args, 0) {
+            Object(m) =>
+              match m.get("k") {
+                Some(String(v)) => Ok(Str(v))
+                _ => Ok(Str("missing"))
+              }
+            _ => Ok(Str("bad"))
+          }
+        },
+      ),
+      @CapTable.OpSpec::new(
+        "fill",
+        args=[("dest", Bytes)],
+        ret=Int,
+        output_arg=0,
+        fn(_, _args) {
+          match @CapTable.active_output_buffer() {
+            Some(buf) =>
+              match (buf.write)(b"hi!") {
+                Ok(n) => Ok(Int(n))
+                Err(e) => Err(@HostValue.HostError::bad_args(e))
+              }
+            None => Err(@HostValue.HostError::internal("missing output buffer"))
+          }
+        },
+      ),
+    ],
+  )
+  let h = Ref(0)
+  assert_eq(t.dispatch(h, "echoJson", [Str("{\"k\":\"reused\"}")]), Ok(Str("reused")))
+  assert_true(@CapTable.active_output_buffer() is None)
+  assert_eq(
+    t.dispatch_ordinal_with_output(h, 1, [Undef], Some(out_buf)),
+    Ok(Int(3)),
+  )
+  assert_eq(out_storage[0], b'h')
+  assert_eq(out_storage[1], b'i')
+  assert_eq(out_storage[2], b'!')
+  assert_true(@CapTable.active_output_buffer() is None)
+  assert_true(
+    t.dispatch_ordinal_with_output(h, 1, [], Some(out_buf))
+    is Err({ code: BadArgs, .. }),
+  )
+}

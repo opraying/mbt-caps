@@ -420,6 +420,48 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           None => Ok(Undef)
         }
       }),
+      @cap_table.OpSpec::new(
+        "readInto",
+        args=[("path", Str), ("offset", Opt(Int53)), ("dest", Bytes)],
+        ret=Str,
+        output_arg=2,
+        fn(h, args) {
+          let p = @HostValue.arg_str(args, 0)
+          let off = @cap_table.arg_int64(args, 1).to_int()
+          match @cap_table.active_output_buffer() {
+            Some(out) => {
+              let cap = match (out.byte_length)() {
+                Ok(n) => if n < 0 { 0 } else { n }
+                Err(e) =>
+                  return Err(
+                    @HostValue.HostError::bad_args(
+                      "fs.readInto: argument 3 (dest) \{e}",
+                    ),
+                  )
+              }
+              match h.read_chunk(p, off, cap) {
+                Ok((slice, total, eof)) =>
+                  match (out.write)(slice) {
+                    Ok(written) =>
+                      Ok(
+                        Str(
+                          "{\"n\":\{written},\"size\":\{total},\"eof\":\{eof}}",
+                        ),
+                      )
+                    Err(e) =>
+                      Err(
+                        @HostValue.HostError::bad_args(
+                          "fs.readInto: argument 3 (dest) \{e}",
+                        ),
+                      )
+                  }
+                Err(e) => Ok(Str("{\"error\":" + fs_json_quote(e) + "}"))
+              }
+            }
+            None => Ok(Str("{\"error\":\"output buffer unavailable\"}"))
+          }
+        },
+      ),
     ],
   )
 }
