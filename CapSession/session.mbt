@@ -169,6 +169,7 @@ fn CapSession::take_backlog_key(self : CapSession, key : String) -> Array[Json] 
 /// channel backlogs/subscriptions, reload state, and deterministic teardown.
 pub struct CapSession {
   priv scope : SessionScope
+  priv mut primary_window : PrimaryWindowHooks?
   priv wake_fn : Ref[() -> Unit]
   priv wake_listeners : Array[(Int32, () -> Unit)]
   priv mut next_wake_id : Int32
@@ -200,6 +201,7 @@ pub fn CapSession::new(
   }
   let self : CapSession = {
     scope: session_scope,
+    primary_window: session_scope.primary_window,
     wake_fn: Ref(session_scope.wake),
     wake_listeners: [],
     next_wake_id: 1,
@@ -614,6 +616,40 @@ pub fn CapSession::pump(self : CapSession) -> Array[NamespacedCapEvent] {
 }
 
 ///|
+/// Flush reloaded stashed events and pump all live capability mounts into
+/// MoonBit subscribers without allocating a `NamespacedCapEvent` array.
+/// Returns the number of events routed to subscribers.
+pub fn CapSession::pump_subscribers(self : CapSession) -> Int32 {
+  if self.closed {
+    return 0
+  }
+  let mut routed : Int32 = 0
+  if !self.reload_stash.is_empty() {
+    let saved = self.reload_stash.copy()
+    self.reload_stash.clear()
+    for stashed in saved {
+      if stashed.deliver_to_subscribers {
+        if self.mounts_by_ns.get(stashed.ns) is Some(cap) {
+          self.route_event(cap, {
+            channel: stashed.channel,
+            payload: stashed.payload,
+          })
+          routed += 1
+        }
+      }
+    }
+  }
+  for ns in self.mount_order {
+    guard self.mounts_by_ns.get(ns) is Some(cap) else { continue }
+    for ev in (cap.pump)() {
+      self.route_event(cap, ev)
+      routed += 1
+    }
+  }
+  routed
+}
+
+///|
 /// Step continuous frame-synchronized capability work; returns `true` when any
 /// mount asks to keep the host frame loop awake.
 pub fn CapSession::step_frame(self : CapSession) -> Bool {
@@ -920,6 +956,24 @@ pub fn CapSession::bundle(self : CapSession) -> @CapBundle.NativeCapBundle {
 ///|
 pub fn CapSession::scope(self : CapSession) -> SessionScope {
   self.scope
+}
+
+///|
+/// Return the currently attached primary-window hooks (either from
+/// `SessionScope` at construction or dynamically attached via
+/// `set_primary_window`).
+pub fn CapSession::primary_window(self : CapSession) -> PrimaryWindowHooks? {
+  self.primary_window
+}
+
+///|
+/// Dynamically attach or clear primary-window control callbacks after
+/// `CapSession::new` (for example after an Effect UI root creates its window).
+pub fn CapSession::set_primary_window(
+  self : CapSession,
+  hooks : PrimaryWindowHooks?,
+) -> Unit {
+  self.primary_window = hooks
 }
 
 ///|

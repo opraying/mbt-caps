@@ -259,6 +259,17 @@ pub fn[H] CapTable::check_payload(
 }
 
 ///|
+fn same_checked_arg_shape(a : @HostValue.HostArg, b : @HostValue.HostArg) -> Bool {
+  match (a, b) {
+    (Undef, Undef) | (Null, Null) => true
+    (Bool(x), Bool(y)) => x == y
+    (Number(x), Number(y)) => x == y
+    (Str(_), Str(_)) | (Bytes(_), Bytes(_)) => true
+    _ => false
+  }
+}
+
+///|
 fn check_op_args(
   ns : String,
   op : String,
@@ -277,12 +288,24 @@ fn check_op_args(
   if n == 0 && args.is_empty() {
     return Ok(args)
   }
-  let out : Array[@HostValue.HostArg] = []
-  for i, param in params {
-    let (name, ty) = param
+  let mut copied : Array[@HostValue.HostArg]? = None
+  for i = 0; i < n; i = i + 1 {
+    let (name, ty) = params[i]
     let arg = if i < args.length() { args[i] } else { Undef }
     match check_arg(ty, arg, types) {
-      Ok(v) => out.push(v)
+      Ok(v) =>
+        match copied {
+          Some(out) => out.push(v)
+          None =>
+            if i >= args.length() || !same_checked_arg_shape(v, arg) {
+              let out : Array[@HostValue.HostArg] = []
+              for j = 0; j < i; j = j + 1 {
+                out.push(args[j])
+              }
+              out.push(v)
+              copied = Some(out)
+            }
+        }
       Err(why) =>
         return Err(
           @HostValue.HostError::bad_args(
@@ -291,7 +314,10 @@ fn check_op_args(
         )
     }
   }
-  Ok(out)
+  match copied {
+    Some(out) => Ok(out)
+    None => Ok(args)
+  }
 }
 
 ///|
@@ -328,6 +354,12 @@ fn check_arg(
       } else {
         Err("expects integer, got \{n}")
       }
+    (Int53, Number(n)) =>
+      if is_int53(n) {
+        Ok(arg)
+      } else {
+        Err("expects safe integer, got \{n}")
+      }
     (Bool, Bool(_)) => Ok(arg)
     // Legacy wire spellings of a boolean (string-only bridges, 0/1 flags).
     (Bool, Number(n)) => Ok(Bool(n != 0.0))
@@ -359,6 +391,15 @@ pub fn arg_int(args : ArrayView[@HostValue.HostArg], index : Int32) -> Int32 {
   match @HostValue.arg_number(args, index) {
     Some(n) => n.to_int()
     None => 0
+  }
+}
+
+///|
+/// The checked argument at `index` as an `Int64` (0L when absent).
+pub fn arg_int64(args : ArrayView[@HostValue.HostArg], index : Int32) -> Int64 {
+  match @HostValue.arg_number(args, index) {
+    Some(n) => n.to_int64()
+    None => 0L
   }
 }
 

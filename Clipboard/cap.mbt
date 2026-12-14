@@ -1,12 +1,16 @@
 ///|
+pub const MAX_CLIPBOARD_SESSION_BLOBS : Int32 = 64
+
+///|
 /// Per-session clipboard manager wrapped around a platform `ClipboardDriver`.
-/// Isolates typed-MIME payload caches, image RGBA transfer blobs, and change
-/// counters per session while forwarding reads/writes through `ClipboardHost`.
+/// Isolates typed-MIME payload caches, bounded image/MIME transfer blobs, and
+/// change counters per session while forwarding reads/writes through `ClipboardHost`.
 pub struct ClipboardSession {
   priv host : ClipboardHost
   priv mut changes : Int32
   priv typed : Map[String, Bytes]
   priv blobs : Map[Int32, Bytes]
+  priv blob_order : Array[Int32]
   priv mut next_blob : Int32
 }
 
@@ -17,8 +21,23 @@ pub fn ClipboardSession::new(driver : &ClipboardDriver) -> ClipboardSession {
     changes: 0,
     typed: Map([]),
     blobs: Map([]),
+    blob_order: [],
     next_blob: 1,
   }
+}
+
+///|
+fn ClipboardSession::stash_blob(self : ClipboardSession, b : Bytes) -> Int32 {
+  while self.blobs.length() >= MAX_CLIPBOARD_SESSION_BLOBS &&
+    !self.blob_order.is_empty() {
+    let old_id = self.blob_order.remove(0)
+    self.blobs.remove(old_id)
+  }
+  let id = self.next_blob
+  self.next_blob += 1
+  self.blobs.set(id, b)
+  self.blob_order.push(id)
+  id
 }
 
 ///|
@@ -32,11 +51,12 @@ pub fn ClipboardSession::change_count(self : ClipboardSession) -> Int32 {
 }
 
 ///|
-/// Drop session-local MIME/blob caches on teardown without clearing the OS
-/// pasteboard.
+/// Drop session-local MIME/blob caches on teardown/reload without clearing the
+/// OS pasteboard.
 pub fn ClipboardSession::clear_blobs(self : ClipboardSession) -> Unit {
   self.typed.clear()
   self.blobs.clear()
+  self.blob_order.clear()
 }
 
 ///|
@@ -46,6 +66,8 @@ pub fn ClipboardSession::read_text(self : ClipboardSession) -> String {
 
 ///|
 pub fn ClipboardSession::write_text(self : ClipboardSession, s : String) -> Unit {
+  self.typed.remove("text/plain")
+  self.typed.remove("text/html")
   self.host.write_text(s)
   self.changes += 1
 }
@@ -71,12 +93,7 @@ pub fn ClipboardSession::read_type(
     self.typed.get(mime)
   }
   match bytes_opt {
-    Some(b) => {
-      let id = self.next_blob
-      self.next_blob += 1
-      self.blobs.set(id, b)
-      Some(id)
-    }
+    Some(b) => Some(self.stash_blob(b))
     None => None
   }
 }
@@ -122,9 +139,7 @@ pub fn ClipboardSession::get_image_meta_json(
 ) -> String? {
   match self.host.read_image_rgba() {
     Some(img) => {
-      let id = self.next_blob
-      self.next_blob += 1
-      self.blobs.set(id, img.rgba)
+      let id = self.stash_blob(img.rgba)
       let meta = Json::object({
         "width": Json::number(img.width.to_double()),
         "height": Json::number(img.height.to_double()),
@@ -243,7 +258,6 @@ pub fn clipboard_cap_table() -> @cap_table.CapTable[ClipboardSession] {
         fn(s, args) {
           let bytes = match args.get(1) {
             Some(Bytes(b)) => b
-            Some(Str(text)) => @utf8.encode(text)
             _ => b""
           }
           s.write_type(@HostValue.arg_str(args, 0), bytes)
@@ -334,6 +348,7 @@ pub fn clipboard_cap_mount(
       }
       ClipboardSession::new(drv)
     },
+    reload_host=Some(fn(s) { s.clear_blobs() }),
     destroy=fn(s) { s.clear_blobs() },
   )
 }

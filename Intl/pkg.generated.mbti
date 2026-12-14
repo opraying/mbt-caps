@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn intl_cap_mount() -> @CapMount.CapMount[IntlSession]
+pub fn intl_cap_mount(driver? : &IntlDriver?, segmenter? : &SegmenterDriver?) -> @CapMount.CapMount[IntlSession]
 
 pub fn intl_cap_table() -> @CapTable.CapTable[IntlSession]
 
@@ -107,7 +107,7 @@ pub fn IntlSession::close(Self, Int32) -> Unit
 pub fn IntlSession::close_all(Self) -> Unit
 pub fn IntlSession::display_of(Self, Int32, Int32, String) -> Result[String, @HostValue.HostError]
 pub fn IntlSession::list_format(Self, Int32, String) -> Result[String, @HostValue.HostError]
-pub fn IntlSession::new() -> Self
+pub fn IntlSession::new(driver? : &IntlDriver?, segmenter? : &SegmenterDriver?) -> Self
 pub fn IntlSession::open(Self, Int32, String, Int32, Int32, Bool) -> Result[Int32, @HostValue.HostError]
 pub fn IntlSession::plural_categories(Self, Int32) -> Result[String, @HostValue.HostError]
 pub fn IntlSession::plural_category(Self, String, Double) -> Result[String, @HostValue.HostError]

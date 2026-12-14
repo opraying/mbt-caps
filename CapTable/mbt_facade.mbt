@@ -135,7 +135,7 @@ fn mbt_nonopt_type(ty : TypeDesc) -> String {
     Void => "Unit"
     Bool => "Bool"
     Int => "Int32"
-    Num => "Double"
+    Int53 | Num => "Double"
     Bytes => "Bytes"
     Opt(_) => "String"
     Str | Enum(_) | Record(_) | List(_) | Tagged(_, _) | Ref(_) | Json =>
@@ -149,7 +149,7 @@ fn mbt_default_expr(ty : TypeDesc) -> String {
     Void => "()"
     Bool => "false"
     Int => "0"
-    Num => "0.0"
+    Int53 | Num => "0.0"
     Bytes => "b\"\""
     _ => "\"\""
   }

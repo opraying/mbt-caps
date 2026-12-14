@@ -58,9 +58,12 @@ pub fn CapSession::mount_erased(Self, @CapMount.AnyMountedCap) -> Unit
 pub fn CapSession::mounts(Self) -> Array[@CapMount.AnyMountedCap]
 pub fn CapSession::new(@CapBundle.NativeCapBundle, scope? : SessionScope, mount_defaults? : Bool) -> Self
 pub fn CapSession::poll_tasks(Self) -> Unit
+pub fn CapSession::primary_window(Self) -> PrimaryWindowHooks?
 pub fn CapSession::pump(Self) -> Array[NamespacedCapEvent]
+pub fn CapSession::pump_subscribers(Self) -> Int32
 pub fn CapSession::reload(Self) -> Unit
 pub fn CapSession::scope(Self) -> SessionScope
+pub fn CapSession::set_primary_window(Self, PrimaryWindowHooks?) -> Unit
 pub fn CapSession::set_wake(Self, () -> Unit) -> Unit
 pub fn CapSession::stash_reload_event(Self, String, String, @json.Json, deliver_to_subscribers? : Bool) -> Unit
 pub fn CapSession::step_frame(Self) -> Bool

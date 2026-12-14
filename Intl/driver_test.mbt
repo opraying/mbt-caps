@@ -242,5 +242,19 @@ test "intl_cap_table and IntlSession support open/format/segmentWords/close and 
   let dts = @intl.intl_cap_table().to_dts()
   assert_true(dts.contains("export declare namespace intl {"))
   assert_true(dts.contains("function canonicalLocale(tag: string): string;"))
+
+  let reload_id = match
+    live.dispatch(
+      "open",
+      [Number(0.0), Str("en-US"), Number(0.0), Number(0.0), Number(0.0)],
+    ) {
+    Ok(Int(hid)) => hid
+    _ => abort("unexpected intl.open before reload")
+  }
+  live.reload()
+  assert_true(
+    live.dispatch("pluralSelect", [Number(reload_id.to_double()), Number(1.0)])
+    is Err({ code: NotFound, .. }),
+  )
   live.close()
 }

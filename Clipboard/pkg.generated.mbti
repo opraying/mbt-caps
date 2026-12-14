@@ -10,6 +10,8 @@ import {
 // Values
 pub const MAX_CLIPBOARD_IMAGE_BYTES : Int32 = 50331648
 
+pub const MAX_CLIPBOARD_SESSION_BLOBS : Int32 = 64
+
 pub fn allowed_types() -> Array[String]
 
 pub fn bytes_from_data_uri(String) -> Bytes

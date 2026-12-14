@@ -9,20 +9,26 @@ priv struct IntlHandle {
 ///|
 /// Per-session Intl formatter & UAX #29 segmenter handle table.
 pub struct IntlSession {
-  priv driver : FallbackIntlDriver
-  priv segmenter : UnicodeSegmenterFallback
+  priv driver : &IntlDriver
+  priv segmenter : &SegmenterDriver
   priv handles : Map[Int32, IntlHandle]
   priv mut next_id : Int32
 }
 
 ///|
-pub fn IntlSession::new() -> IntlSession {
-  {
-    driver: FallbackIntlDriver::new(),
-    segmenter: UnicodeSegmenterFallback::new(),
-    handles: Map([]),
-    next_id: 1,
+pub fn IntlSession::new(
+  driver~ : &IntlDriver? = None,
+  segmenter~ : &SegmenterDriver? = None,
+) -> IntlSession {
+  let drv : &IntlDriver = match driver {
+    Some(d) => d
+    None => FallbackIntlDriver::new()
   }
+  let seg : &SegmenterDriver = match segmenter {
+    Some(s) => s
+    None => UnicodeSegmenterFallback::new()
+  }
+  { driver: drv, segmenter: seg, handles: Map([]), next_id: 1, }
 }
 
 ///|
@@ -482,10 +488,14 @@ pub fn intl_cap_table() -> @cap_table.CapTable[IntlSession] {
 ///|
 /// Package the `intl` capability for `CapSession::mount` or Hermes
 /// `extension_of`.
-pub fn intl_cap_mount() -> @cap_mount.CapMount[IntlSession] {
+pub fn intl_cap_mount(
+  driver~ : &IntlDriver? = None,
+  segmenter~ : &SegmenterDriver? = None,
+) -> @cap_mount.CapMount[IntlSession] {
   @cap_mount.CapMount::new(
     intl_cap_table(),
-    make_host=fn() { IntlSession::new() },
+    make_host=fn() { IntlSession::new(driver~, segmenter~) },
+    on_reload=Destroy,
     destroy=fn(s) { s.close_all() },
   )
 }

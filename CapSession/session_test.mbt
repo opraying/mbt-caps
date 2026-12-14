@@ -469,6 +469,49 @@ test "CapSession mounts default clipboard and intl via CapSlot and includes them
   let _ = s.host(@CapSession.notifications_slot).unwrap()
   let dnd = s.host(@CapSession.dnd_slot).unwrap()
   assert_true(dnd.is_attached())
+  let titles : Array[String] = []
+  assert_true(s.primary_window() is None)
+  s.set_primary_window(
+    Some({
+      ..@CapSession.PrimaryWindowHooks::noop(),
+      set_title: fn(t) { titles.push(t) },
+    }),
+  )
+  match s.primary_window() {
+    Some(pw) => (pw.set_title)("LateBound")
+    None => abort("expected attached primary_window")
+  }
+  assert_eq(titles, ["LateBound"])
+  let seen_subs : Array[String] = []
+  let custom_slot : @CapMount.CapSlot[Array[String]] = @CapMount.CapSlot::new(
+    "com.acme.pump",
+  )
+  let custom_table : @CapTable.CapTable[Array[String]] = @CapTable.CapTable::new(
+    "com.acme.pump",
+    [],
+    events=[@CapTable.EventSpec::new("tick", Str)],
+  )
+  s.mount(
+    custom_slot,
+    @CapMount.CapMount::new(
+      custom_table,
+      make_host=fn() { ["m1"] },
+      eager=true,
+      take_events=fn(arr) {
+        let out : Array[@CapMount.CapEvent] = arr.map(fn(v) {
+          { channel: "tick", payload: Json::string(v), }
+        })
+        arr.clear()
+        out
+      },
+    ),
+  )
+  let unsub = s.subscribe_ns("com.acme.pump", "tick", fn(pl) {
+    seen_subs.push(pl.stringify())
+  })
+  assert_eq(s.pump_subscribers(), 1)
+  assert_eq(seen_subs, ["\"m1\""])
+  unsub()
   s.close()
   assert_false(dnd.is_attached())
 }

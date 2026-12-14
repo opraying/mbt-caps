@@ -214,5 +214,31 @@ test "clipboard_cap_table and ClipboardSession support ordinal dispatch, typed b
       "function writeType(mime: string, data: ArrayBufferView | ArrayBuffer): void;",
     ),
   )
+
+  // write_text invalidates stale typed cache, reload clears blobs, and blob stash is bounded FIFO.
+  assert_true(
+    live.dispatch("writeType", [Str("text/html"), Bytes(b"<b>stale</b>")])
+    is Ok(Void),
+  )
+  assert_true(live.dispatch("write", [Str("fresh")]) is Ok(Void))
+  assert_false(live.dispatch("hasHtml", []) is Ok(Bool(true)))
+  let first_id = match live.dispatch("readType", [Str("text/plain")]) {
+    Ok(Int(id)) => id
+    _ => abort("expected blob id")
+  }
+  for _i = 0; _i < @clipboard.MAX_CLIPBOARD_SESSION_BLOBS; _i = _i + 1 {
+    ignore(live.dispatch("readType", [Str("text/plain")]))
+  }
+  assert_true(
+    live.dispatch("bytes", [Number(first_id.to_double())]) is Ok(Undef),
+  )
+  let reload_id = match live.dispatch("readType", [Str("text/plain")]) {
+    Ok(Int(id)) => id
+    _ => abort("expected blob id before reload")
+  }
+  live.reload()
+  assert_true(
+    live.dispatch("bytes", [Number(reload_id.to_double())]) is Ok(Undef),
+  )
   live.close()
 }

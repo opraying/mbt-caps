@@ -496,3 +496,42 @@ test "CapTable::op_index and dispatch_ordinal run O(1) and reject out-of-range o
     t.dispatch_ordinal(hits, 2, []) is Err({ code: UnsupportedOp, .. }),
   )
 }
+
+///|
+test "TypeDesc::Int53 validates 53-bit safe integers without 32-bit facade truncation" {
+  let t : @CapTable.CapTable[Ref[Int64]] = @CapTable.CapTable::new(
+    "fs.offset",
+    [
+      @CapTable.OpSpec::new(
+        "seek",
+        args=[("offset", Int53)],
+        ret=Int53,
+        fn(h, args) {
+          let v = @CapTable.arg_int64(args, 0)
+          h.val = v
+          Ok(Number(v.to_double()))
+        },
+      ),
+    ],
+  )
+  let state : Ref[Int64] = Ref(0L)
+  assert_eq(
+    t.dispatch_ordinal(state, 0, [Number(9007199254740991.0)]),
+    Ok(Number(9007199254740991.0)),
+  )
+  assert_eq(state.val, 9007199254740991L)
+  assert_true(
+    t.dispatch_ordinal(state, 0, [Number(9007199254740992.0)])
+    is Err({ code: BadArgs, .. }),
+  )
+  assert_true(
+    t.dispatch_ordinal(state, 0, [Number(1.5)]) is Err({ code: BadArgs, .. }),
+  )
+  let dts = t.to_dts()
+  assert_true(dts.contains("function seek(offset: number): number;"))
+  let facade = t.to_mbt_js_facade()
+  assert_true(
+    facade.contains("pub extern \"js\" fn fs__offset_seek(offset : Double) -> Double"),
+  )
+  assert_false(facade.contains("| 0"))
+}

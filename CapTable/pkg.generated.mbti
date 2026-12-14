@@ -10,6 +10,8 @@ import {
 // Values
 pub fn arg_int(ArrayView[@HostValue.HostArg], Int32) -> Int32
 
+pub fn arg_int64(ArrayView[@HostValue.HostArg], Int32) -> Int64
+
 pub fn arg_json(ArrayView[@HostValue.HostArg], Int32) -> @json.Json
 
 pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
@@ -97,6 +99,7 @@ pub(all) enum TypeDesc {
   Void
   Str
   Int
+  Int53
   Num
   Bool
   Bytes

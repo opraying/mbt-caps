@@ -13,6 +13,8 @@ pub(all) enum TypeDesc {
   Str
   /// A number with an integral value in the Int32 range.
   Int
+  /// A number with an integral value in the JS safe integer range (`[-(2^53 - 1), 2^53 - 1]`).
+  Int53
   Num
   Bool
   /// A byte buffer (`Uint8Array` / `ArrayBuffer`); not valid inside JSON.
@@ -91,6 +93,7 @@ pub fn TypeDesc::label(self : TypeDesc) -> String {
     Void => "void"
     Str => "string"
     Int => "integer"
+    Int53 => "safe integer"
     Num => "number"
     Bool => "boolean"
     Bytes => "bytes"
@@ -172,6 +175,12 @@ pub fn TypeDesc::check_json(
         Ok(())
       } else {
         Err("\{at}: expected integer, got \{n}")
+      }
+    (Int53, Number(n, ..)) =>
+      if is_int53(n) {
+        Ok(())
+      } else {
+        Err("\{at}: expected safe integer, got \{n}")
       }
     (Bool, True | False) => Ok(())
     (Opt(_), Null) => Ok(())
@@ -260,4 +269,13 @@ pub fn TypeDesc::is_opt(
 ///|
 fn is_int32(n : Double) -> Bool {
   n == n.floor() && n >= -2147483648.0 && n <= 2147483647.0
+}
+
+///|
+fn is_int53(n : Double) -> Bool {
+  !n.is_nan() &&
+  !n.is_inf() &&
+  n == n.floor() &&
+  n >= -9007199254740991.0 &&
+  n <= 9007199254740991.0
 }

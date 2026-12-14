@@ -22,7 +22,7 @@ fn ts_type(
   match ty {
     Void => "void"
     Str => "string"
-    Int | Num => "number"
+    Int | Int53 | Num => "number"
     Bool => "boolean"
     Bytes =>
       match pos {
