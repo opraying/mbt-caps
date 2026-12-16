@@ -15,7 +15,7 @@ test "CapBundle portable Web Audio wrappers work on native and js" {
   let ctx = @bundle.audio_create_offline_context(1, 256, 48000.0)
   assert_true(ctx > 0)
   assert_eq(@bundle.audio_get_state(ctx), 0)
-  let reg = @bundle.audio_registry()
+  let reg = @bundle.audio_host()
   let osc = reg.create_node(ctx, 2, 1000.0, 0.0, "sine")
   let gain = reg.create_node(ctx, 1, 0.5, 0.0 / 0.0, "")
   let dst = reg.destination_node_id(ctx)

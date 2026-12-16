@@ -20,7 +20,7 @@ fn read_f64_le(bytes : Bytes, off : Int32) -> Double {
 /// - op 5: startNode(ctx, node, when, offset, duration)        [6 doubles]
 /// - op 6: stopNode(ctx, node, when)                           [4 doubles]
 pub fn execute_audio_command_batch(
-  audio_host : AudioHost,
+  audio_host : &AudioGraphDriver,
   stream : Bytes,
   strings_json : String,
 ) -> Int32 {

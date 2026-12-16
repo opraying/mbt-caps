@@ -8,7 +8,7 @@ priv struct ActiveCapState {
   bundle : NativeCapBundle
   tray_host : @caps_tray.TrayHost
   hk_host : @caps_hotkeys.HotkeyHost
-  aud_host : @caps_audio.AudioHost
+  aud_host : &@caps_audio.AudioGraphDriver
   crypto_sess : @caps_crypto.CryptoSession
   dlg_host : @caps_desktop_io.DialogHost
   notif_host : @caps_desktop_io.NotificationHost
@@ -22,12 +22,7 @@ fn ActiveCapState::from_bundle(bundle : NativeCapBundle) -> ActiveCapState {
     bundle,
     tray_host: @caps_tray.TrayHost::new(bundle.tray),
     hk_host: @caps_hotkeys.HotkeyHost::new(bundle.hotkeys),
-    aud_host: @caps_audio.AudioHost::new_with_registry(
-      bundle.audio,
-      bundle.audio_graph,
-      codec=bundle.audio_codec,
-      input_driver=bundle.audio_input,
-    ),
+    aud_host: bundle.audio,
     crypto_sess: @caps_crypto.CryptoSession::new_dyn(bundle.crypto),
     dlg_host: @caps_desktop_io.DialogHost::new_dyn(bundle.dialog),
     notif_host: @caps_desktop_io.NotificationHost::new_dyn(bundle.notification),
@@ -196,34 +191,8 @@ pub fn hotkey_unregister(id : String) -> Bool {
 }
 
 ///|
-pub fn audio_host() -> @caps_audio.AudioHost {
+pub fn audio_host() -> &@caps_audio.AudioGraphDriver {
   active_caps.val.aud_host
-}
-
-///|
-pub fn audio_driver() -> &@caps_audio.AudioOutputDriver {
-  active_caps.val.bundle.audio
-}
-
-///|
-pub fn new_audio_context(
-  sample_rate~ : Double = 48000.0,
-  channels~ : Int32 = 2,
-) -> @caps_audio.AudioContext raise @caps_audio.AudioError {
-  match active_caps.val.bundle.audio_context_factory {
-    Some(f) => f(sample_rate, channels)
-    None =>
-      @caps_audio.AudioContext::new(
-        sample_rate~,
-        channels~,
-        driver=active_caps.val.bundle.audio,
-      )
-  }
-}
-
-///|
-pub fn audio_registry() -> @caps_audio.AudioSessionRegistry {
-  active_caps.val.aud_host.registry()
 }
 
 ///|

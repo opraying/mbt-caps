@@ -157,9 +157,8 @@ pub impl @CapSession.CapSessionSource for NativeCapBundle with fn mount_into(
   session.mount(
     @CapSession.audio_slot,
     @caps_audio.audio_cap_mount(
-      audio_driver=Some(self.audio),
-      audio_codec=Some(self.audio_codec),
-      audio_input=Some(self.audio_input),
+      graph_driver_factory=self.audio_factory,
+      pcm_driver=Some(self.audio_pcm),
       permission_driver=Some(self.permissions),
     ),
   )

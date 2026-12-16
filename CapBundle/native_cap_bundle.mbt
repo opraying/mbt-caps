@@ -106,9 +106,9 @@ pub(all) struct NativeCapBundle {
   window_manager : &@caps_window.WindowManagerDriver
   tray : &@caps_tray.TrayDriver
   hotkeys : &@caps_hotkeys.HotkeyDriver
-  audio : &@caps_audio.AudioOutputDriver
-  audio_codec : &@caps_audio.AudioCodecDriver
-  audio_input : &@caps_audio.AudioInputDriver
+  audio : &@caps_audio.AudioGraphDriver
+  audio_factory : (() -> &@caps_audio.AudioGraphDriver)?
+  audio_pcm : &@caps_audio.AudioPcmDriver
   crypto : &@caps_crypto.CryptoDriver
   dialog : &@caps_desktop_io.DialogDriver
   notification : &@caps_desktop_io.NotificationDriver
@@ -161,8 +161,6 @@ pub(all) struct NativeCapBundle {
   analytics : &@caps_analytics.AnalyticsDriver
   recent_docs : &@caps_desktop_io.RecentDocsDriver
   companion : &@caps_companion.CompanionDriver
-  audio_graph : @caps_audio.AudioSessionRegistry
-  audio_context_factory : ((Double, Int32) -> @caps_audio.AudioContext raise @caps_audio.AudioError)?
   kv_storage : &KvStorageDriver?
   secret_store : &SecretStoreDriver?
   net_io : &NetIoDriver?
@@ -177,7 +175,9 @@ pub fn NativeCapBundle::new(
   window_manager~ : &@caps_window.WindowManagerDriver,
   tray~ : &@caps_tray.TrayDriver,
   hotkeys~ : &@caps_hotkeys.HotkeyDriver,
-  audio~ : &@caps_audio.AudioOutputDriver,
+  audio~ : &@caps_audio.AudioGraphDriver = @caps_audio.MemoryAudioGraphDriver::new(),
+  audio_factory~ : (() -> &@caps_audio.AudioGraphDriver)? = None,
+  audio_pcm~ : &@caps_audio.AudioPcmDriver = @caps_audio.NullAudioPcmDriver::new(),
   crypto~ : &@caps_crypto.CryptoDriver,
   dialog~ : &@caps_desktop_io.DialogDriver,
   notification~ : &@caps_desktop_io.NotificationDriver,
@@ -275,32 +275,20 @@ pub fn NativeCapBundle::new(
   ),
   recent_docs~ : &@caps_desktop_io.RecentDocsDriver = @caps_desktop_io.NoopRecentDocsDriver::new(),
   companion~ : &@caps_companion.CompanionDriver = @caps_companion.UnsupportedCompanionDriver::new(),
-  audio_graph~ : @caps_audio.AudioSessionRegistry = @caps_audio.AudioSessionRegistry::new(),
-  audio_codec~ : &@caps_audio.AudioCodecDriver? = None,
-  audio_input~ : &@caps_audio.AudioInputDriver? = None,
-  audio_context_factory~ : ((Double, Int32) -> @caps_audio.AudioContext raise @caps_audio.AudioError)? = None,
   kv_storage~ : &KvStorageDriver? = None,
   secret_store~ : &SecretStoreDriver? = None,
   net_io~ : &NetIoDriver? = None,
   file_panel~ : &FilePanelDriver? = None,
   file_panel_factory~ : ((() -> Unit) -> &FilePanelDriver)? = None,
 ) -> NativeCapBundle {
-  let eff_codec : &@caps_audio.AudioCodecDriver = match audio_codec {
-    Some(c) => c
-    None => @caps_audio.WavAudioCodecDriver::new()
-  }
-  let eff_input : &@caps_audio.AudioInputDriver = match audio_input {
-    Some(i) => i
-    None => @caps_audio.NullAudioInputDriver::new()
-  }
   {
     core,
     window_manager,
     tray,
     hotkeys,
     audio,
-    audio_codec: eff_codec,
-    audio_input: eff_input,
+    audio_factory,
+    audio_pcm,
     crypto,
     dialog,
     notification,
@@ -353,8 +341,6 @@ pub fn NativeCapBundle::new(
     analytics,
     recent_docs,
     companion,
-    audio_graph,
-    audio_context_factory,
     kv_storage,
     secret_store,
     net_io,
@@ -375,7 +361,6 @@ pub fn NativeCapBundle::default() -> NativeCapBundle {
     ),
     tray=@caps_tray.NoopTrayDriver::new(),
     hotkeys=@caps_hotkeys.NoopHotkeyDriver::new(),
-    audio=@caps_audio.NullAudioOutputDriver::new(),
     crypto=@caps_crypto.MemoryCryptoDriver::new(),
     dialog=@caps_desktop_io.NoopDialogDriver::new(),
     notification=@caps_desktop_io.NoopNotificationDriver::new(),
@@ -400,9 +385,9 @@ pub fn NativeCapBundle::memory(
     ),
     tray: @caps_tray.MemoryTrayDriver::new(),
     hotkeys: @caps_hotkeys.MemoryHotkeyDriver::new(),
-    audio: @caps_audio.NullAudioOutputDriver::new(),
-    audio_codec: @caps_audio.WavAudioCodecDriver::new(),
-    audio_input: @caps_audio.NullAudioInputDriver::new(),
+    audio: @caps_audio.MemoryAudioGraphDriver::new(),
+    audio_factory: None,
+    audio_pcm: @caps_audio.NullAudioPcmDriver::new(),
     crypto: @caps_crypto.MemoryCryptoDriver::new(),
     dialog: @caps_desktop_io.MemoryDialogDriver::new(),
     notification: @caps_desktop_io.MemoryNotificationDriver::new(),
@@ -458,8 +443,6 @@ pub fn NativeCapBundle::memory(
     analytics: @caps_analytics.MemoryAnalyticsDriver::new(),
     recent_docs: @caps_desktop_io.MemoryRecentDocsDriver::new(),
     companion: @caps_companion.MemoryCompanionDriver::new(),
-    audio_graph: @caps_audio.AudioSessionRegistry::new(),
-    audio_context_factory: None,
     kv_storage: None,
     secret_store: None,
     net_io: None,

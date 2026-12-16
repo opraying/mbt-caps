@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/ref",
   "opraying/caps/Analytics",
   "opraying/caps/AppLinks",
+  "opraying/caps/Audio",
   "opraying/caps/Auth",
   "opraying/caps/Background",
   "opraying/caps/Biometrics",
@@ -53,7 +54,6 @@ import {
   "opraying/caps/Vision",
   "opraying/caps/WebRtc",
   "opraying/caps/Window",
-  "opraying/webaudio/WebAudio",
 }
 
 // Values
@@ -67,15 +67,11 @@ pub fn audio_current_time(Int32) -> Double
 
 pub fn audio_destroy_context(Int32) -> Int32
 
-pub fn audio_driver() -> &@WebAudio.AudioOutputDriver
-
 pub fn audio_get_state(Int32) -> Int32
 
-pub fn audio_host() -> @WebAudio.AudioHost
+pub fn audio_host() -> &@Audio.AudioGraphDriver
 
 pub fn audio_pump_frames(Int32, Int32) -> Bytes
-
-pub fn audio_registry() -> @WebAudio.AudioSessionRegistry
 
 pub fn audio_render_offline(Int32, Int32) -> Bytes
 
@@ -130,8 +126,6 @@ pub fn kv_remove(String) -> Unit
 pub fn kv_set(String, String) -> Unit
 
 pub fn list_displays() -> Array[@Window.DisplayInfo]
-
-pub fn new_audio_context(sample_rate? : Double, channels? : Int32) -> @WebAudio.AudioContext raise @WebAudio.AudioError
 
 pub fn notification_close(String) -> Unit
 
@@ -208,9 +202,9 @@ pub(all) struct NativeCapBundle {
   window_manager : &@Window.WindowManagerDriver
   tray : &@Tray.TrayDriver
   hotkeys : &@Hotkeys.HotkeyDriver
-  audio : &@WebAudio.AudioOutputDriver
-  audio_codec : &@WebAudio.AudioCodecDriver
-  audio_input : &@WebAudio.AudioInputDriver
+  audio : &@Audio.AudioGraphDriver
+  audio_factory : (() -> &@Audio.AudioGraphDriver)?
+  audio_pcm : &@Audio.AudioPcmDriver
   crypto : &@Crypto.CryptoDriver
   dialog : &@DesktopIo.DialogDriver
   notification : &@DesktopIo.NotificationDriver
@@ -263,8 +257,6 @@ pub(all) struct NativeCapBundle {
   analytics : &@Analytics.AnalyticsDriver
   recent_docs : &@DesktopIo.RecentDocsDriver
   companion : &@Companion.CompanionDriver
-  audio_graph : @WebAudio.AudioSessionRegistry
-  audio_context_factory : ((Double, Int32) -> @WebAudio.AudioContext raise @WebAudio.AudioError)?
   kv_storage : &@CapSession.KvStorageDriver?
   secret_store : &@CapSession.SecretStoreDriver?
   net_io : &@CapSession.NetIoDriver?
@@ -303,7 +295,7 @@ pub fn NativeCapBundle::maps_host(Self) -> @Maps.MapsHost
 pub fn NativeCapBundle::memory(platform? : String) -> Self
 pub fn NativeCapBundle::net_io_driver(Self) -> &@CapSession.NetIoDriver?
 pub fn NativeCapBundle::netproxy_resolver(Self) -> @NetProxy.NetProxyResolver
-pub fn NativeCapBundle::new(core~ : CoreCapHooks, window_manager~ : &@Window.WindowManagerDriver, tray~ : &@Tray.TrayDriver, hotkeys~ : &@Hotkeys.HotkeyDriver, audio~ : &@WebAudio.AudioOutputDriver, crypto~ : &@Crypto.CryptoDriver, dialog~ : &@DesktopIo.DialogDriver, notification~ : &@DesktopIo.NotificationDriver, dnd_host~ : @DesktopIo.DndHost, sqlite~ : &@Db.SqliteDriver, pty~ : &@Terminal.PtyDriver, clipboard~ : &@Clipboard.ClipboardDriver, app_links~ : @AppLinks.DeepLinkHost, menu~ : &@Menu.MenuDriver, camera? : &@Camera.CameraDriver, biometrics? : &@Biometrics.BiometricDriver, haptics? : &@Haptics.HapticsDriver, share? : &@Share.ShareDriver, process? : &@Process.ProcessDriver, netproxy? : &@NetProxy.ProxyResolverDriver, discovery? : &@Discovery.DiscoveryDriver, permissions? : &@Permissions.PermissionDriver, single_instance? : &@AppLinks.SingleInstanceDriver, login_item? : &@AppLinks.LoginItemDriver, sensors? : &@Sensors.SensorDriver, eyedropper? : &@DesktopIo.EyedropperProvider, updater? : &@Updater.UpdaterDriver, iap? : &@Iap.IapDriver, push? : &@Push.PushDriver, location? : &@Location.LocationDriver, auth? : &@Auth.AuthDriver, bluetooth? : &@Bluetooth.BleDriver, nfc? : &@Nfc.NfcDriver, power? : &@Power.PowerDriver, background? : &@Background.BackgroundDriver, speech? : &@Speech.SpeechDriver, now_playing? : &@NowPlaying.NowPlayingDriver, vision? : &@Vision.VisionDriver, gamepad? : &@Gamepad.GamepadDriver, cloud_sync? : &@CloudSync.CloudSyncDriver, diagnostics? : &@Diagnostics.DiagnosticsDriver, compliance? : &@Compliance.ComplianceDriver, extensions? : &@Extensions.ExtensionsDriver, recorder? : &@Recorder.RecorderDriver, launcher? : &@DesktopIo.LauncherDriver, pim? : &@Pim.PimDriver, health? : &@Health.HealthDriver, device? : &@Device.DeviceDriver, print_pdf? : &@PrintPdf.PrintPdfDriver, gameservices? : &@GameServices.GameServicesDriver, webrtc? : &@WebRtc.WebRtcDriver, maps? : &@Maps.MapsDriver, photos? : &@Photos.PhotosDriver, imageedit? : &@ImageEdit.ImageEditDriver, analytics? : &@Analytics.AnalyticsDriver, recent_docs? : &@DesktopIo.RecentDocsDriver, companion? : &@Companion.CompanionDriver, audio_graph? : @WebAudio.AudioSessionRegistry, audio_codec? : &@WebAudio.AudioCodecDriver?, audio_input? : &@WebAudio.AudioInputDriver?, audio_context_factory? : ((Double, Int32) -> @WebAudio.AudioContext raise @WebAudio.AudioError)?, kv_storage? : &@CapSession.KvStorageDriver?, secret_store? : &@CapSession.SecretStoreDriver?, net_io? : &@CapSession.NetIoDriver?, file_panel? : &@CapSession.FilePanelDriver?, file_panel_factory? : ((() -> Unit) -> &@CapSession.FilePanelDriver)?) -> Self
+pub fn NativeCapBundle::new(core~ : CoreCapHooks, window_manager~ : &@Window.WindowManagerDriver, tray~ : &@Tray.TrayDriver, hotkeys~ : &@Hotkeys.HotkeyDriver, audio? : &@Audio.AudioGraphDriver, audio_factory? : (() -> &@Audio.AudioGraphDriver)?, audio_pcm? : &@Audio.AudioPcmDriver, crypto~ : &@Crypto.CryptoDriver, dialog~ : &@DesktopIo.DialogDriver, notification~ : &@DesktopIo.NotificationDriver, dnd_host~ : @DesktopIo.DndHost, sqlite~ : &@Db.SqliteDriver, pty~ : &@Terminal.PtyDriver, clipboard~ : &@Clipboard.ClipboardDriver, app_links~ : @AppLinks.DeepLinkHost, menu~ : &@Menu.MenuDriver, camera? : &@Camera.CameraDriver, biometrics? : &@Biometrics.BiometricDriver, haptics? : &@Haptics.HapticsDriver, share? : &@Share.ShareDriver, process? : &@Process.ProcessDriver, netproxy? : &@NetProxy.ProxyResolverDriver, discovery? : &@Discovery.DiscoveryDriver, permissions? : &@Permissions.PermissionDriver, single_instance? : &@AppLinks.SingleInstanceDriver, login_item? : &@AppLinks.LoginItemDriver, sensors? : &@Sensors.SensorDriver, eyedropper? : &@DesktopIo.EyedropperProvider, updater? : &@Updater.UpdaterDriver, iap? : &@Iap.IapDriver, push? : &@Push.PushDriver, location? : &@Location.LocationDriver, auth? : &@Auth.AuthDriver, bluetooth? : &@Bluetooth.BleDriver, nfc? : &@Nfc.NfcDriver, power? : &@Power.PowerDriver, background? : &@Background.BackgroundDriver, speech? : &@Speech.SpeechDriver, now_playing? : &@NowPlaying.NowPlayingDriver, vision? : &@Vision.VisionDriver, gamepad? : &@Gamepad.GamepadDriver, cloud_sync? : &@CloudSync.CloudSyncDriver, diagnostics? : &@Diagnostics.DiagnosticsDriver, compliance? : &@Compliance.ComplianceDriver, extensions? : &@Extensions.ExtensionsDriver, recorder? : &@Recorder.RecorderDriver, launcher? : &@DesktopIo.LauncherDriver, pim? : &@Pim.PimDriver, health? : &@Health.HealthDriver, device? : &@Device.DeviceDriver, print_pdf? : &@PrintPdf.PrintPdfDriver, gameservices? : &@GameServices.GameServicesDriver, webrtc? : &@WebRtc.WebRtcDriver, maps? : &@Maps.MapsDriver, photos? : &@Photos.PhotosDriver, imageedit? : &@ImageEdit.ImageEditDriver, analytics? : &@Analytics.AnalyticsDriver, recent_docs? : &@DesktopIo.RecentDocsDriver, companion? : &@Companion.CompanionDriver, kv_storage? : &@CapSession.KvStorageDriver?, secret_store? : &@CapSession.SecretStoreDriver?, net_io? : &@CapSession.NetIoDriver?, file_panel? : &@CapSession.FilePanelDriver?, file_panel_factory? : ((() -> Unit) -> &@CapSession.FilePanelDriver)?) -> Self
 pub fn NativeCapBundle::nfc_host(Self) -> @Nfc.NfcHost
 pub fn NativeCapBundle::now_playing_host(Self) -> @NowPlaying.NowPlayingHost
 pub fn NativeCapBundle::permission_flow(Self, app_name? : String) -> @Permissions.PermissionFlow

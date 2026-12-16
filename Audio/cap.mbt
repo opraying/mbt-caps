@@ -1,11 +1,12 @@
 ///|
-/// Per-session `audio` capability host combining `AudioHost` (W3C WebAudio graph
-/// DSP + live streams) with PCM stream handles and mic permission enforcement.
+/// Per-session `audio` capability host combining an `AudioGraphDriver` (W3C
+/// WebAudio graph DSP + live streams) with PCM stream handles and mic
+/// permission enforcement.
 pub struct AudioCapHost {
-  priv host : AudioHost
-  priv audio_driver : &AudioOutputDriver?
+  priv host : &AudioGraphDriver
+  priv pcm_driver : &AudioPcmDriver?
   priv permission_driver : &@permissions.PermissionDriver?
-  priv pcm_streams : Map[Int32, &AudioOutputStreamHandle]
+  priv pcm_streams : Map[Int32, &AudioPcmStream]
   priv pcm_channels : Map[Int32, Int32]
   priv pcm_volumes : Map[Int32, Double]
   priv pcm_events : Array[String]
@@ -15,23 +16,17 @@ pub struct AudioCapHost {
 
 ///|
 pub fn AudioCapHost::new(
-  audio_driver~ : &AudioOutputDriver? = None,
-  audio_codec~ : &AudioCodecDriver? = None,
-  audio_input~ : &AudioInputDriver? = None,
+  graph_driver~ : &AudioGraphDriver? = None,
+  pcm_driver~ : &AudioPcmDriver? = None,
   permission_driver~ : &@permissions.PermissionDriver? = None,
 ) -> AudioCapHost {
-  let out_drv : &AudioOutputDriver = match audio_driver {
-    Some(ad) => ad
-    None => NullAudioOutputDriver::new()
+  let host : &AudioGraphDriver = match graph_driver {
+    Some(gd) => gd
+    None => MemoryAudioGraphDriver::new()
   }
-  let host = AudioHost::new(
-    out_drv,
-    codec?=audio_codec,
-    input_driver?=audio_input,
-  )
   {
     host,
-    audio_driver,
+    pcm_driver,
     permission_driver,
     pcm_streams: Map([]),
     pcm_channels: Map([]),
@@ -43,7 +38,7 @@ pub fn AudioCapHost::new(
 }
 
 ///|
-pub fn AudioCapHost::host(self : AudioCapHost) -> AudioHost {
+pub fn AudioCapHost::host(self : AudioCapHost) -> &AudioGraphDriver {
   self.host
 }
 
@@ -54,7 +49,7 @@ pub fn AudioCapHost::now_playing(self : AudioCapHost) -> (String, String) {
 
 ///|
 pub fn AudioCapHost::step_frame(self : AudioCapHost) -> Bool {
-  ignore(self.host.pump_running_streams(max_quanta_per_stream=32))
+  ignore(self.host.pump_running_streams(32))
   self.host.has_running_live_contexts()
 }
 
@@ -101,14 +96,14 @@ fn AudioCapHost::create_stream(
   if rate <= 0 || ch < 1 || ch > 2 || self.pcm_streams.length() >= 4 {
     return -1
   }
-  let handle : &AudioOutputStreamHandle = match self.audio_driver {
+  let handle : &AudioPcmStream = match self.pcm_driver {
     Some(drv) =>
-      drv.open_stream(rate.to_double(), ch, 512) catch {
-        _ =>
-          NullAudioOutputStream::new(sample_rate=rate.to_double(), channels=ch)
+      match drv.open_stream(rate.to_double(), ch, 512) {
+        Some(stream) => stream
+        None =>
+          NullAudioPcmStream::new(sample_rate=rate.to_double(), channels=ch)
       }
-    None =>
-      NullAudioOutputStream::new(sample_rate=rate.to_double(), channels=ch)
+    None => NullAudioPcmStream::new(sample_rate=rate.to_double(), channels=ch)
   }
   let id = self.next_pcm_id
   self.next_pcm_id = id + 1
@@ -159,18 +154,14 @@ fn AudioCapHost::write_pcm(
 ///|
 fn AudioCapHost::play_stream(self : AudioCapHost, h : Int32) -> Unit {
   if self.pcm_streams.get(h) is Some(s) {
-    s.start() catch {
-      _ => ()
-    }
+    s.start()
   }
 }
 
 ///|
 fn AudioCapHost::pause_stream(self : AudioCapHost, h : Int32) -> Unit {
   if self.pcm_streams.get(h) is Some(s) {
-    s.suspend() catch {
-      _ => ()
-    }
+    s.suspend()
   }
 }
 
@@ -1092,20 +1083,18 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
 ///|
 /// Package the `audio` capability for `CapSession::mount` or Hermes `extension_of`.
 pub fn audio_cap_mount(
-  audio_driver~ : &AudioOutputDriver? = None,
-  audio_codec~ : &AudioCodecDriver? = None,
-  audio_input~ : &AudioInputDriver? = None,
+  graph_driver_factory~ : (() -> &AudioGraphDriver)? = None,
+  pcm_driver~ : &AudioPcmDriver? = None,
   permission_driver~ : &@permissions.PermissionDriver? = None,
 ) -> @cap_mount.CapMount[AudioCapHost] {
   @cap_mount.CapMount::new(
     audio_cap_table(),
     make_host=fn() {
-      AudioCapHost::new(
-        audio_driver~,
-        audio_codec~,
-        audio_input~,
-        permission_driver~,
-      )
+      let graph_driver : &AudioGraphDriver? = match graph_driver_factory {
+        Some(f) => Some(f())
+        None => None
+      }
+      AudioCapHost::new(graph_driver~, pcm_driver~, permission_driver~)
     },
     step_frame=Some(fn(h) { h.step_frame() }),
     has_pending=fn(h) { h.has_pending() },

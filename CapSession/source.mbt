@@ -155,14 +155,7 @@ pub impl CapSessionSource for MemoryCapSource with fn mount_into(self, session) 
   )
   session.mount(locale_slot, locale_cap_mount(sys_info~, get_app_id~))
   session.mount(device_slot, device_cap_mount(sys_info~, get_app_id~))
-  session.mount(
-    audio_slot,
-    @Audio.audio_cap_mount(
-      audio_driver=Some(@Audio.NullAudioOutputDriver::new()),
-      audio_codec=Some(@Audio.WavAudioCodecDriver::new()),
-      audio_input=Some(@Audio.NullAudioInputDriver::new()),
-    ),
-  )
+  session.mount(audio_slot, @Audio.audio_cap_mount())
   let origin_host = OriginCapHost::new(
     kv_driver=Some((MemoryKvStorageDriver::new() : &KvStorageDriver)),
     get_app_id~,
