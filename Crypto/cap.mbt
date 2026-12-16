@@ -60,10 +60,7 @@ pub fn CryptoCapHost::session(self : CryptoCapHost) -> CryptoSession {
 }
 
 ///|
-pub fn CryptoCapHost::sha256_hex(
-  self : CryptoCapHost,
-  input : Bytes,
-) -> String {
+pub fn CryptoCapHost::sha256_hex(self : CryptoCapHost, input : Bytes) -> String {
   bytes_to_hex((self.sha256)(input))
 }
 
@@ -189,17 +186,15 @@ pub fn crypto_cap_table() -> @cap_table.CapTable[CryptoCapHost] {
           Ok(Str(h.sha256_hex(input)))
         },
       ),
-      @cap_table.OpSpec::new(
-        "randomBytes",
-        args=[("length", Int)],
-        ret=Bytes,
-        fn(h, args) {
-          match h.random_bytes(@cap_table.arg_int(args, 0)) {
-            Ok(b) => Ok(Bytes(b))
-            Err(e) => Err(@HostValue.HostError::internal(e))
-          }
-        },
-      ),
+      @cap_table.OpSpec::new("randomBytes", args=[("length", Int)], ret=Bytes, fn(
+        h,
+        args,
+      ) {
+        match h.random_bytes(@cap_table.arg_int(args, 0)) {
+          Ok(b) => Ok(Bytes(b))
+          Err(e) => Err(@HostValue.HostError::internal(e))
+        }
+      }),
       @cap_table.OpSpec::new(
         "getRandomValues",
         args=[("length", Int)],

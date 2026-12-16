@@ -35,33 +35,54 @@ test "audio_cap_mount serves offline DSP, commitBatch, PCM streams, and reload t
     }
     _ => fail("expected audio context id")
   }
-  let dst = match inst.dispatch("destinationNodeId", [Number(ctx.to_double())]) {
+  let dst = match
+    inst.dispatch("destinationNodeId", [Number(ctx.to_double())]) {
     Ok(Int(id)) => id
     _ => fail("expected destination node id")
   }
   let osc = match
-    inst.dispatch(
-      "createNode",
-      [Number(ctx.to_double()), Number(2.0), Number(440.0), Number(0.0 / 0.0), Str("sine")],
-    ) {
+    inst.dispatch("createNode", [
+      Number(ctx.to_double()),
+      Number(2.0),
+      Number(440.0),
+      Number(0.0 / 0.0),
+      Str("sine"),
+    ]) {
     Ok(Int(id)) => id
     _ => fail("expected osc node id")
   }
   let gain = match
-    inst.dispatch(
-      "createNode",
-      [Number(ctx.to_double()), Number(1.0), Number(0.25)],
-    ) {
+    inst.dispatch("createNode", [
+      Number(ctx.to_double()),
+      Number(1.0),
+      Number(0.25),
+    ]) {
     Ok(Int(id)) => id
     _ => fail("expected gain node id")
   }
   let batch = f64_le_bytes([
-    1.0, ctx.to_double(), osc.to_double(), gain.to_double(), 0.0, 0.0,
-    1.0, ctx.to_double(), gain.to_double(), dst.to_double(), 0.0, 0.0,
-    5.0, ctx.to_double(), osc.to_double(), 0.0, 0.0, -1.0,
+    1.0,
+    ctx.to_double(),
+    osc.to_double(),
+    gain.to_double(),
+    0.0,
+    0.0,
+    1.0,
+    ctx.to_double(),
+    gain.to_double(),
+    dst.to_double(),
+    0.0,
+    0.0,
+    5.0,
+    ctx.to_double(),
+    osc.to_double(),
+    0.0,
+    0.0,
+    -1.0,
   ])
   assert_eq(inst.dispatch("commitBatch", [Bytes(batch)]), Ok(Int(3)))
-  match inst.dispatch("renderOfflineF32", [Number(ctx.to_double()), Number(256.0)]) {
+  match
+    inst.dispatch("renderOfflineF32", [Number(ctx.to_double()), Number(256.0)]) {
     Ok(Bytes(b)) => assert_eq(b.length(), 256 * 4)
     _ => fail("expected rendered f32 buffer")
   }
@@ -74,7 +95,10 @@ test "audio_cap_mount serves offline DSP, commitBatch, PCM streams, and reload t
     _ => fail("expected pcm stream handle")
   }
   assert_eq(
-    inst.dispatch("writePcm", [Number(sh.to_double()), Bytes(Bytes::make(16, b'\x00'))]),
+    inst.dispatch("writePcm", [
+      Number(sh.to_double()),
+      Bytes(Bytes::make(16, b'\x00')),
+    ]),
     Ok(Int(4)),
   )
   assert_eq(inst.dispatch("endStream", [Number(sh.to_double())]), Ok(Void))

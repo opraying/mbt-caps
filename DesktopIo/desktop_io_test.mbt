@@ -386,11 +386,12 @@ test "DesktopIo CapTables and mounts support dialog, notifications reload, dnd r
   let dlg_mount = @desktop_io.dialog_cap_mount()
   let dlg_live = dlg_mount.instance()
   assert_true(
-    dlg_live.dispatch("openFile", [Str("{\"title\":\"Pick\"}")])
-    is Ok(Str(_)),
+    dlg_live.dispatch("openFile", [Str("{\"title\":\"Pick\"}")]) is Ok(Str(_)),
   )
   assert_true(
-    dlg_live.dispatch("messageBox", [Str("{\"message\":\"Ok?\",\"buttons\":[\"OK\"]}")])
+    dlg_live.dispatch("messageBox", [
+      Str("{\"message\":\"Ok?\",\"buttons\":[\"OK\"]}"),
+    ])
     is Ok(Str(_)),
   )
   dlg_live.close()
@@ -402,10 +403,9 @@ test "DesktopIo CapTables and mounts support dialog, notifications reload, dnd r
   )
   let n_live = n_mount.instance()
   assert_eq(
-    n_live.dispatch(
-      "show",
-      [Str("{\"id\":\"n1\",\"title\":\"T1\",\"body\":\"B1\"}")],
-    ),
+    n_live.dispatch("show", [
+      Str("{\"id\":\"n1\",\"title\":\"T1\",\"body\":\"B1\"}"),
+    ]),
     Ok(Bool(true)),
   )
   assert_eq(n_live.dispatch("activeIds", []), Ok(Str("[\"n1\"]")))
@@ -447,9 +447,9 @@ test "DialogHost::show_async validates and dispatches, PickedFile::from_bytes re
     @desktop_io.DialogResult::SavedPath(Some("/sandbox/picked.bin")),
   )
   let host = @desktop_io.DialogHost::new(driver)
-  let async_out : Ref[Result[@desktop_io.DialogResult, @desktop_io.DesktopIoError]?] = Ref(
-    None,
-  )
+  let async_out : Ref[
+    Result[@desktop_io.DialogResult, @desktop_io.DesktopIoError]?,
+  ] = Ref(None)
   host.show_async(
     @desktop_io.DialogSpec::MessageBox({
       kind: Info,

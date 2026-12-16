@@ -24,7 +24,11 @@ pub fn AudioCapHost::new(
     Some(ad) => ad
     None => NullAudioOutputDriver::new()
   }
-  let host = AudioHost::new(out_drv, codec?=audio_codec, input_driver?=audio_input)
+  let host = AudioHost::new(
+    out_drv,
+    codec?=audio_codec,
+    input_driver?=audio_input,
+  )
   {
     host,
     audio_driver,
@@ -100,9 +104,11 @@ fn AudioCapHost::create_stream(
   let handle : &AudioOutputStreamHandle = match self.audio_driver {
     Some(drv) =>
       drv.open_stream(rate.to_double(), ch, 512) catch {
-        _ => NullAudioOutputStream::new(sample_rate=rate.to_double(), channels=ch)
+        _ =>
+          NullAudioOutputStream::new(sample_rate=rate.to_double(), channels=ch)
       }
-    None => NullAudioOutputStream::new(sample_rate=rate.to_double(), channels=ch)
+    None =>
+      NullAudioOutputStream::new(sample_rate=rate.to_double(), channels=ch)
   }
   let id = self.next_pcm_id
   self.next_pcm_id = id + 1
@@ -169,11 +175,7 @@ fn AudioCapHost::pause_stream(self : AudioCapHost, h : Int32) -> Unit {
 }
 
 ///|
-fn AudioCapHost::set_volume(
-  self : AudioCapHost,
-  h : Int32,
-  v : Double,
-) -> Unit {
+fn AudioCapHost::set_volume(self : AudioCapHost, h : Int32, v : Double) -> Unit {
   let clamped = if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
   if self.pcm_streams.contains(h) {
     self.pcm_volumes.set(h, clamped)
@@ -270,14 +272,12 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
           )
         },
       ),
-      @cap_table.OpSpec::new(
-        "destroyContext",
-        args=[("ctxId", Int)],
-        ret=Int,
-        fn(h, args) {
-          Ok(Int(h.host.destroy_context(@cap_table.arg_int(args, 0))))
-        },
-      ),
+      @cap_table.OpSpec::new("destroyContext", args=[("ctxId", Int)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        Ok(Int(h.host.destroy_context(@cap_table.arg_int(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "setTargetLatencySeconds",
         args=[("ctxId", Int), ("seconds", Num)],
@@ -308,28 +308,24 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
           )
         },
       ),
-      @cap_table.OpSpec::new(
-        "getState",
-        args=[("ctxId", Int)],
-        ret=Int,
-        fn(h, args) { Ok(Int(h.host.get_state(@cap_table.arg_int(args, 0)))) },
-      ),
-      @cap_table.OpSpec::new(
-        "getCurrentTime",
-        args=[("ctxId", Int)],
-        ret=Num,
-        fn(h, args) {
-          Ok(Number(h.host.get_current_time(@cap_table.arg_int(args, 0))))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "getBaseLatency",
-        args=[("ctxId", Int)],
-        ret=Num,
-        fn(h, args) {
-          Ok(Number(h.host.get_base_latency(@cap_table.arg_int(args, 0))))
-        },
-      ),
+      @cap_table.OpSpec::new("getState", args=[("ctxId", Int)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        Ok(Int(h.host.get_state(@cap_table.arg_int(args, 0))))
+      }),
+      @cap_table.OpSpec::new("getCurrentTime", args=[("ctxId", Int)], ret=Num, fn(
+        h,
+        args,
+      ) {
+        Ok(Number(h.host.get_current_time(@cap_table.arg_int(args, 0))))
+      }),
+      @cap_table.OpSpec::new("getBaseLatency", args=[("ctxId", Int)], ret=Num, fn(
+        h,
+        args,
+      ) {
+        Ok(Number(h.host.get_base_latency(@cap_table.arg_int(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "getOutputLatency",
         args=[("ctxId", Int)],
@@ -338,22 +334,18 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
           Ok(Number(h.host.get_output_latency(@cap_table.arg_int(args, 0))))
         },
       ),
-      @cap_table.OpSpec::new(
-        "getSampleRate",
-        args=[("ctxId", Int)],
-        ret=Num,
-        fn(h, args) {
-          Ok(Number(h.host.get_sample_rate(@cap_table.arg_int(args, 0))))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "getChannels",
-        args=[("ctxId", Int)],
-        ret=Int,
-        fn(h, args) {
-          Ok(Int(h.host.get_channels(@cap_table.arg_int(args, 0))))
-        },
-      ),
+      @cap_table.OpSpec::new("getSampleRate", args=[("ctxId", Int)], ret=Num, fn(
+        h,
+        args,
+      ) {
+        Ok(Number(h.host.get_sample_rate(@cap_table.arg_int(args, 0))))
+      }),
+      @cap_table.OpSpec::new("getChannels", args=[("ctxId", Int)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        Ok(Int(h.host.get_channels(@cap_table.arg_int(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "destinationNodeId",
         args=[("ctxId", Int)],
@@ -410,12 +402,7 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
       ),
       @cap_table.OpSpec::new(
         "setBufferChannelF32",
-        args=[
-          ("ctxId", Int),
-          ("bufId", Int),
-          ("channel", Int),
-          ("data", Bytes),
-        ],
+        args=[("ctxId", Int), ("bufId", Int), ("channel", Int), ("data", Bytes)],
         ret=Int,
         fn(h, args) {
           Ok(
@@ -543,10 +530,7 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
         ret=Int,
         fn(h, args) {
           match
-            h.open_input_stream(
-              audio_num(args, 0),
-              @cap_table.arg_int(args, 1),
-            ) {
+            h.open_input_stream(audio_num(args, 0), @cap_table.arg_int(args, 1)) {
             Ok(id) => Ok(Int(id))
             Err(msg) => Err(@HostValue.HostError::denied(msg))
           }
@@ -712,12 +696,7 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
       ),
       @cap_table.OpSpec::new(
         "setNodePropNum",
-        args=[
-          ("ctxId", Int),
-          ("nodeId", Int),
-          ("prop", Str),
-          ("value", Num),
-        ],
+        args=[("ctxId", Int), ("nodeId", Int), ("prop", Str), ("value", Num)],
         ret=Int,
         fn(h, args) {
           Ok(
@@ -750,12 +729,7 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
       ),
       @cap_table.OpSpec::new(
         "setNodePropStr",
-        args=[
-          ("ctxId", Int),
-          ("nodeId", Int),
-          ("prop", Str),
-          ("value", Str),
-        ],
+        args=[("ctxId", Int), ("nodeId", Int), ("prop", Str), ("value", Str)],
         ret=Int,
         fn(h, args) {
           Ok(
@@ -1036,39 +1010,31 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
         ret=Int,
         fn(h, args) {
           Ok(
-            Int(
-              h.write_pcm(@cap_table.arg_int(args, 0), audio_bytes(args, 1)),
-            ),
+            Int(h.write_pcm(@cap_table.arg_int(args, 0), audio_bytes(args, 1))),
           )
         },
       ),
-      @cap_table.OpSpec::new(
-        "play",
-        args=[("handle", Int)],
-        ret=Void,
-        fn(h, args) {
-          h.play_stream(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "pause",
-        args=[("handle", Int)],
-        ret=Void,
-        fn(h, args) {
-          h.pause_stream(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "stop",
-        args=[("handle", Int)],
-        ret=Void,
-        fn(h, args) {
-          h.pause_stream(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
+      @cap_table.OpSpec::new("play", args=[("handle", Int)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.play_stream(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
+      @cap_table.OpSpec::new("pause", args=[("handle", Int)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.pause_stream(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
+      @cap_table.OpSpec::new("stop", args=[("handle", Int)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.pause_stream(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
       @cap_table.OpSpec::new(
         "setVolume",
         args=[("handle", Int), ("volume", Num)],
@@ -1078,15 +1044,13 @@ pub fn audio_cap_table() -> @cap_table.CapTable[AudioCapHost] {
           Ok(Void)
         },
       ),
-      @cap_table.OpSpec::new(
-        "endStream",
-        args=[("handle", Int)],
-        ret=Void,
-        fn(h, args) {
-          h.end_stream(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
+      @cap_table.OpSpec::new("endStream", args=[("handle", Int)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.end_stream(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
       @cap_table.OpSpec::new("poll", ret=Opt(Str), fn(h, _args) {
         match h.poll_pcm_event() {
           Some(ev) => Ok(Str(ev))

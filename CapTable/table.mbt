@@ -122,7 +122,16 @@ pub fn EventSpec::new(
   raw_payload~ : Bool = false,
   doc~ : String = "",
 ) -> EventSpec {
-  { channel, kind, payload, buffer, survives_reload, poll_op, raw_payload, doc, }
+  {
+    channel,
+    kind,
+    payload,
+    buffer,
+    survives_reload,
+    poll_op,
+    raw_payload,
+    doc,
+  }
 }
 
 ///|
@@ -275,16 +284,17 @@ fn[H] dispatch_spec(
   types : Array[NamedType],
   output~ : OutputBuffer? = None,
 ) -> Result[@HostValue.HostRet, @HostValue.HostError] {
-  match check_op_args(
-    ns,
-    spec.name,
-    spec.args,
-    spec.variadic_tail,
-    args,
-    types,
-    output_arg=spec.output_arg,
-    has_output=output is Some(_),
-  ) {
+  match
+    check_op_args(
+      ns,
+      spec.name,
+      spec.args,
+      spec.variadic_tail,
+      args,
+      types,
+      output_arg=spec.output_arg,
+      has_output=output is Some(_),
+    ) {
     Ok((checked, parsed)) => {
       let prev_json = active_parsed_json.val
       let prev_out = active_output_buf.val
@@ -356,7 +366,10 @@ pub fn[H] CapTable::check_payload(
 }
 
 ///|
-fn same_checked_arg_shape(a : @HostValue.HostArg, b : @HostValue.HostArg) -> Bool {
+fn same_checked_arg_shape(
+  a : @HostValue.HostArg,
+  b : @HostValue.HostArg,
+) -> Bool {
   match (a, b) {
     (Undef, Undef) | (Null, Null) => true
     (Bool(x), Bool(y)) => x == y
@@ -489,7 +502,7 @@ fn check_op_args(
   }
   let cache = match (raw_slots, parsed_slots) {
     (Some(raws), Some(parsed)) =>
-      Some({ args_len: final_args.length(), raw_texts: raws, parsed })
+      Some({ args_len: final_args.length(), raw_texts: raws, parsed, })
     _ => None
   }
   Ok((final_args, cache))
@@ -608,7 +621,9 @@ pub fn arg_json(args : ArrayView[@HostValue.HostArg], index : Int32) -> Json {
           return parsed
         }
       }
-      @json.parse(text) catch { _ => Json::null() }
+      @json.parse(text) catch {
+        _ => Json::null()
+      }
     }
     None => Json::null()
   }

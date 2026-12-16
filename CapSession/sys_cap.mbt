@@ -111,12 +111,12 @@ pub fn sys_cap_table() -> @CapTable.CapTable[SysCapHost] {
       @CapTable.OpSpec::new("facts", ret=Str, fn(h, _args) {
         Ok(Str(h.facts_json()))
       }),
-      @CapTable.OpSpec::new(
-        "lookup",
-        args=[("host", Opt(Str))],
-        ret=Str,
-        fn(_h, _args) { Ok(Str("{\"addresses\":[]}")) },
-      ),
+      @CapTable.OpSpec::new("lookup", args=[("host", Opt(Str))], ret=Str, fn(
+        _h,
+        _args,
+      ) {
+        Ok(Str("{\"addresses\":[]}"))
+      }),
       @CapTable.OpSpec::new("os", ret=Str, fn(h, _args) {
         Ok(Str((h.sys_info)().platform))
       }),
@@ -138,21 +138,19 @@ pub fn sys_cap_table() -> @CapTable.CapTable[SysCapHost] {
       @CapTable.OpSpec::new("arch", ret=Str, fn(h, _args) {
         Ok(Str((h.sys_info)().arch))
       }),
-      @CapTable.OpSpec::new(
-        "env",
-        args=[("key", Opt(Str))],
-        ret=Opt(Str),
-        fn(h, args) {
-          match @CapTable.arg_opt_str(args, 0) {
-            Some(k) if k != "" =>
-              match (h.env_var)(k) {
-                Some(v) => Ok(Str(v))
-                None => Ok(Undef)
-              }
-            _ => Ok(Undef)
-          }
-        },
-      ),
+      @CapTable.OpSpec::new("env", args=[("key", Opt(Str))], ret=Opt(Str), fn(
+        h,
+        args,
+      ) {
+        match @CapTable.arg_opt_str(args, 0) {
+          Some(k) if k != "" =>
+            match (h.env_var)(k) {
+              Some(v) => Ok(Str(v))
+              None => Ok(Undef)
+            }
+          _ => Ok(Undef)
+        }
+      }),
     ],
   )
 }
@@ -197,7 +195,13 @@ pub fn sys_cap_mount(
   @CapMount.CapMount::new(
     sys_cap_table(),
     make_host=fn() {
-      SysCapHost::new(sys_info~, env_var~, monotonic_nanos~, get_app_id~, sha256~)
+      SysCapHost::new(
+        sys_info~,
+        env_var~,
+        monotonic_nanos~,
+        get_app_id~,
+        sha256~,
+      )
     },
     on_reload=Keep,
   )
@@ -215,7 +219,13 @@ pub fn locale_cap_mount(
   @CapMount.CapMount::new(
     locale_cap_table(),
     make_host=fn() {
-      SysCapHost::new(sys_info~, env_var~, monotonic_nanos~, get_app_id~, sha256~)
+      SysCapHost::new(
+        sys_info~,
+        env_var~,
+        monotonic_nanos~,
+        get_app_id~,
+        sha256~,
+      )
     },
     on_reload=Keep,
   )
@@ -233,7 +243,13 @@ pub fn device_cap_mount(
   @CapMount.CapMount::new(
     device_cap_table(),
     make_host=fn() {
-      SysCapHost::new(sys_info~, env_var~, monotonic_nanos~, get_app_id~, sha256~)
+      SysCapHost::new(
+        sys_info~,
+        env_var~,
+        monotonic_nanos~,
+        get_app_id~,
+        sha256~,
+      )
     },
     on_reload=Keep,
   )

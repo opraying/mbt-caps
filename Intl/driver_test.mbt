@@ -199,10 +199,7 @@ test "UAX #29 Segmenter fallback handles UTF-16 surrogates, emoji ZWJ, flags, CR
 test "intl_cap_table and IntlSession support open/format/segmentWords/close and to_dts" {
   let mount = @intl.intl_cap_mount()
   let live = mount.instance()
-  assert_eq(
-    live.dispatch("canonicalLocale", [Str("en_us")]),
-    Ok(Str("en-US")),
-  )
+  assert_eq(live.dispatch("canonicalLocale", [Str("en_us")]), Ok(Str("en-US")))
   assert_eq(
     live.dispatch("pluralCategory", [Str("en-US"), Number(2.0)]),
     Ok(Str("other")),
@@ -212,10 +209,13 @@ test "intl_cap_table and IntlSession support open/format/segmentWords/close and 
     Ok(Int(5)),
   )
   let id = match
-    live.dispatch(
-      "open",
-      [Number(0.0), Str("en-US"), Number(0.0), Number(0.0), Number(0.0)],
-    ) {
+    live.dispatch("open", [
+      Number(0.0),
+      Str("en-US"),
+      Number(0.0),
+      Number(0.0),
+      Number(0.0),
+    ]) {
     Ok(Int(id)) => id
     _ => abort("unexpected intl.open")
   }
@@ -224,10 +224,11 @@ test "intl_cap_table and IntlSession support open/format/segmentWords/close and 
     Ok(Str("one")),
   )
   assert_eq(
-    live.dispatch(
-      "relativeFormat",
-      [Number(id.to_double()), Number(-1.0), Str("day")],
-    ),
+    live.dispatch("relativeFormat", [
+      Number(id.to_double()),
+      Number(-1.0),
+      Str("day"),
+    ]),
     Ok(Str("yesterday")),
   )
   assert_eq(
@@ -244,10 +245,13 @@ test "intl_cap_table and IntlSession support open/format/segmentWords/close and 
   assert_true(dts.contains("function canonicalLocale(tag: string): string;"))
 
   let reload_id = match
-    live.dispatch(
-      "open",
-      [Number(0.0), Str("en-US"), Number(0.0), Number(0.0), Number(0.0)],
-    ) {
+    live.dispatch("open", [
+      Number(0.0),
+      Str("en-US"),
+      Number(0.0),
+      Number(0.0),
+      Number(0.0),
+    ]) {
     Ok(Int(hid)) => hid
     _ => abort("unexpected intl.open before reload")
   }

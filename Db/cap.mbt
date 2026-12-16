@@ -49,36 +49,36 @@ pub fn db_cap_table() -> @cap_table.CapTable[DbSessionHost] {
     "db",
     doc="Session-scoped SQLite database handles, streaming cursors, and async completion packets.",
     [
-      @cap_table.OpSpec::new(
-        "setKey",
-        args=[("key", Str)],
-        ret=Void,
-        fn(h, args) {
-          h.set_key(@HostValue.arg_str(args, 0))
-          Ok(Void)
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "open",
-        args=[("name", Str)],
-        ret=Int,
-        fn(h, args) { Ok(Int(h.open(@HostValue.arg_str(args, 0)))) },
-      ),
-      @cap_table.OpSpec::new(
-        "close",
-        args=[("handle", Int)],
-        ret=Void,
-        fn(h, args) {
-          h.close(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
+      @cap_table.OpSpec::new("setKey", args=[("key", Str)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.set_key(@HostValue.arg_str(args, 0))
+        Ok(Void)
+      }),
+      @cap_table.OpSpec::new("open", args=[("name", Str)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        Ok(Int(h.open(@HostValue.arg_str(args, 0))))
+      }),
+      @cap_table.OpSpec::new("close", args=[("handle", Int)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.close(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
       @cap_table.OpSpec::new(
         "exec",
         args=[("handle", Int), ("sql", Str)],
         ret=Int,
         fn(h, args) {
-          Ok(Int(h.exec(@cap_table.arg_int(args, 0), @HostValue.arg_str(args, 1))))
+          Ok(
+            Int(
+              h.exec(@cap_table.arg_int(args, 0), @HostValue.arg_str(args, 1)),
+            ),
+          )
         },
       ),
       @cap_table.OpSpec::new(
@@ -103,12 +103,12 @@ pub fn db_cap_table() -> @cap_table.CapTable[DbSessionHost] {
           }
         },
       ),
-      @cap_table.OpSpec::new(
-        "lastError",
-        args=[("handle", Int)],
-        ret=Str,
-        fn(h, args) { Ok(Str(h.last_error(@cap_table.arg_int(args, 0)))) },
-      ),
+      @cap_table.OpSpec::new("lastError", args=[("handle", Int)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        Ok(Str(h.last_error(@cap_table.arg_int(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "cursorOpen",
         args=[("handle", Int), ("sql", Str), ("paramsJson", Opt(Str))],
@@ -131,21 +131,19 @@ pub fn db_cap_table() -> @cap_table.CapTable[DbSessionHost] {
           }
         },
       ),
-      @cap_table.OpSpec::new(
-        "cursorNext",
-        args=[("cursor", Int)],
-        ret=Str,
-        fn(h, args) { Ok(Str(h.cursor_next(@cap_table.arg_int(args, 0)))) },
-      ),
-      @cap_table.OpSpec::new(
-        "cursorClose",
-        args=[("cursor", Int)],
-        ret=Void,
-        fn(h, args) {
-          h.cursor_close(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
+      @cap_table.OpSpec::new("cursorNext", args=[("cursor", Int)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        Ok(Str(h.cursor_next(@cap_table.arg_int(args, 0))))
+      }),
+      @cap_table.OpSpec::new("cursorClose", args=[("cursor", Int)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.cursor_close(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
       @cap_table.OpSpec::new(
         "takeBlobBytes",
         args=[("handle", Int), ("blobId", Int)],
@@ -157,7 +155,10 @@ pub fn db_cap_table() -> @cap_table.CapTable[DbSessionHost] {
               @cap_table.arg_int(args, 1),
             ) {
             Some(b) => Ok(ExternalBytes(b))
-            None => Err(@HostValue.HostError::internal("db result blob transfer failed"))
+            None =>
+              Err(
+                @HostValue.HostError::internal("db result blob transfer failed"),
+              )
           }
         },
       ),
@@ -197,12 +198,12 @@ pub fn db_cap_table() -> @cap_table.CapTable[DbSessionHost] {
           None => Ok(Undef)
         }
       }),
-      @cap_table.OpSpec::new(
-        "cancel",
-        args=[("jobId", Int)],
-        ret=Bool,
-        fn(h, args) { Ok(Bool(h.cancel(@cap_table.arg_int(args, 0)))) },
-      ),
+      @cap_table.OpSpec::new("cancel", args=[("jobId", Int)], ret=Bool, fn(
+        h,
+        args,
+      ) {
+        Ok(Bool(h.cancel(@cap_table.arg_int(args, 0))))
+      }),
       @cap_table.OpSpec::new("completionWake", ret=Bool, fn(h, _args) {
         Ok(Bool(h.completion_driven()))
       }),

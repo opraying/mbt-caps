@@ -35,12 +35,14 @@ test "window_cap_mount serves primary hooks, fallback dimensions, and secondary 
   assert_eq(inst.dispatch("startDrag", []), Ok(Int(0)))
   assert_eq(drags.val, 1)
   match inst.dispatch("info", []) {
-    Ok(Str(s)) => assert_true(s.contains("\"width\":320") && s.contains("\"scale\":1"))
+    Ok(Str(s)) =>
+      assert_true(s.contains("\"width\":320") && s.contains("\"scale\":1"))
     _ => fail("expected info json")
   }
   dims.val = (800.0, 600.0, 2.0)
   match inst.dispatch("info", []) {
-    Ok(Str(s)) => assert_true(s.contains("\"width\":800") && s.contains("\"scale\":2"))
+    Ok(Str(s)) =>
+      assert_true(s.contains("\"width\":800") && s.contains("\"scale\":2"))
     _ => fail("expected updated info json")
   }
   match inst.dispatch("chromeState", []) {
@@ -52,10 +54,11 @@ test "window_cap_mount serves primary hooks, fallback dimensions, and secondary 
     _ => fail("expected chromeState json")
   }
   assert_eq(
-    inst.dispatch(
-      "openWindow",
-      [Str("{\"id\":\"sec1\",\"title\":\"Inspector\",\"width\":420,\"height\":320}")],
-    ),
+    inst.dispatch("openWindow", [
+      Str(
+        "{\"id\":\"sec1\",\"title\":\"Inspector\",\"width\":420,\"height\":320}",
+      ),
+    ]),
     Ok(Str("sec1")),
   )
   assert_eq(@window.WindowManagerDriver::list_windows(wm).length(), 1)

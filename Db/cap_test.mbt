@@ -10,29 +10,27 @@ test "db_cap_mount serves open, exec, variadic blob query, cursors, and async su
     _ => fail("expected db handle")
   }
   assert_eq(
-    inst.dispatch(
-      "exec",
-      [Number(h.to_double()), Str("CREATE TABLE kv (k TEXT PRIMARY KEY, v BLOB);")],
-    ),
+    inst.dispatch("exec", [
+      Number(h.to_double()),
+      Str("CREATE TABLE kv (k TEXT PRIMARY KEY, v BLOB);"),
+    ]),
     Ok(Int(0)),
   )
   assert_eq(
-    inst.dispatch(
-      "query",
-      [
-        Number(h.to_double()),
-        Str("INSERT INTO kv VALUES (?, ?);"),
-        Str("[\"k1\",{\"$i\":0}]"),
-        Bytes(b"\xde\xad\xbe\xef"),
-      ],
-    ),
+    inst.dispatch("query", [
+      Number(h.to_double()),
+      Str("INSERT INTO kv VALUES (?, ?);"),
+      Str("[\"k1\",{\"$i\":0}]"),
+      Bytes(b"\xde\xad\xbe\xef"),
+    ]),
     Ok(Str("{\"cols\":[],\"rows\":[],\"changes\":1,\"lastInsertRowid\":1}")),
   )
   match
-    inst.dispatch(
-      "query",
-      [Number(h.to_double()), Str("SELECT k, v FROM kv WHERE k = ?"), Str("[\"k1\"]")],
-    ) {
+    inst.dispatch("query", [
+      Number(h.to_double()),
+      Str("SELECT k, v FROM kv WHERE k = ?"),
+      Str("[\"k1\"]"),
+    ]) {
     Ok(Str(json)) => {
       assert_true(json.contains("\"k1\"") && json.contains("\"$n\":4"))
       assert_eq(
@@ -43,16 +41,13 @@ test "db_cap_mount serves open, exec, variadic blob query, cursors, and async su
     _ => fail("expected query json")
   }
   assert_eq(
-    inst.dispatch(
-      "submit",
-      [
-        Number(4.0),
-        Number(h.to_double()),
-        Number(0.0),
-        Str("SELECT k FROM kv"),
-        Str("[]"),
-      ],
-    ),
+    inst.dispatch("submit", [
+      Number(4.0),
+      Number(h.to_double()),
+      Number(0.0),
+      Str("SELECT k FROM kv"),
+      Str("[]"),
+    ]),
     Ok(Int(1)),
   )
   assert_true(inst.has_pending())

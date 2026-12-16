@@ -197,30 +197,26 @@ pub fn window_cap_table() -> @cap_table.CapTable[WindowCapHost] {
     "window",
     doc="Primary window chrome/bounds controls and session-isolated secondary windows.",
     [
-      @cap_table.OpSpec::new(
-        "setTitle",
-        args=[("title", Str)],
-        ret=Int,
-        fn(h, args) {
-          h.set_title(@HostValue.arg_str(args, 0))
-          Ok(Int(0))
-        },
-      ),
+      @cap_table.OpSpec::new("setTitle", args=[("title", Str)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        h.set_title(@HostValue.arg_str(args, 0))
+        Ok(Int(0))
+      }),
       @cap_table.OpSpec::new("title", ret=Str, fn(h, _args) {
         Ok(Str(h.title()))
       }),
       @cap_table.OpSpec::new("info", ret=Str, fn(h, _args) {
         Ok(Str(h.info_json()))
       }),
-      @cap_table.OpSpec::new(
-        "configure",
-        args=[("configJson", Str)],
-        ret=Int,
-        fn(h, args) {
-          h.configure(@HostValue.arg_str(args, 0))
-          Ok(Int(0))
-        },
-      ),
+      @cap_table.OpSpec::new("configure", args=[("configJson", Str)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        h.configure(@HostValue.arg_str(args, 0))
+        Ok(Int(0))
+      }),
       @cap_table.OpSpec::new(
         "resize",
         args=[("width", Num), ("height", Num)],
@@ -280,29 +276,25 @@ pub fn window_cap_table() -> @cap_table.CapTable[WindowCapHost] {
       @cap_table.OpSpec::new("listDisplays", ret=Str, fn(h, _args) {
         Ok(Str(serialize_displays_json(h.session().list_displays())))
       }),
-      @cap_table.OpSpec::new(
-        "openWindow",
-        args=[("specJson", Str)],
-        ret=Str,
-        fn(h, args) {
-          match parse_secondary_window_spec_json(@HostValue.arg_str(args, 0)) {
-            Ok(spec) =>
-              match h.session().open_window(spec) {
-                Ok(win_id) => Ok(Str(win_id))
-                Err(e) => Err(@HostValue.HostError::internal(e))
-              }
-            Err(e) => Err(@HostValue.HostError::bad_args(e))
-          }
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "closeWindow",
-        args=[("id", Str)],
-        ret=Bool,
-        fn(h, args) {
-          Ok(Bool(h.session().close_window(@HostValue.arg_str(args, 0))))
-        },
-      ),
+      @cap_table.OpSpec::new("openWindow", args=[("specJson", Str)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        match parse_secondary_window_spec_json(@HostValue.arg_str(args, 0)) {
+          Ok(spec) =>
+            match h.session().open_window(spec) {
+              Ok(win_id) => Ok(Str(win_id))
+              Err(e) => Err(@HostValue.HostError::internal(e))
+            }
+          Err(e) => Err(@HostValue.HostError::bad_args(e))
+        }
+      }),
+      @cap_table.OpSpec::new("closeWindow", args=[("id", Str)], ret=Bool, fn(
+        h,
+        args,
+      ) {
+        Ok(Bool(h.session().close_window(@HostValue.arg_str(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "setWindowBounds",
         args=[
@@ -346,30 +338,24 @@ pub fn window_cap_table() -> @cap_table.CapTable[WindowCapHost] {
           )
         },
       ),
-      @cap_table.OpSpec::new(
-        "showWindow",
-        args=[("id", Str)],
-        ret=Bool,
-        fn(h, args) {
-          Ok(Bool(h.session().show_window(@HostValue.arg_str(args, 0))))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "hideWindow",
-        args=[("id", Str)],
-        ret=Bool,
-        fn(h, args) {
-          Ok(Bool(h.session().hide_window(@HostValue.arg_str(args, 0))))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "focusWindow",
-        args=[("id", Str)],
-        ret=Bool,
-        fn(h, args) {
-          Ok(Bool(h.session().focus_window(@HostValue.arg_str(args, 0))))
-        },
-      ),
+      @cap_table.OpSpec::new("showWindow", args=[("id", Str)], ret=Bool, fn(
+        h,
+        args,
+      ) {
+        Ok(Bool(h.session().show_window(@HostValue.arg_str(args, 0))))
+      }),
+      @cap_table.OpSpec::new("hideWindow", args=[("id", Str)], ret=Bool, fn(
+        h,
+        args,
+      ) {
+        Ok(Bool(h.session().hide_window(@HostValue.arg_str(args, 0))))
+      }),
+      @cap_table.OpSpec::new("focusWindow", args=[("id", Str)], ret=Bool, fn(
+        h,
+        args,
+      ) {
+        Ok(Bool(h.session().focus_window(@HostValue.arg_str(args, 0))))
+      }),
       @cap_table.OpSpec::new("listWindows", ret=Str, fn(h, _args) {
         let arr = h.session().list_windows().map(fn(w) { Json::string(w) })
         Ok(Str(Json::array(arr).stringify()))

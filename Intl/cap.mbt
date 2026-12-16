@@ -201,7 +201,8 @@ pub fn IntlSession::relative_format(
   }
   let unit = match parse_relative_unit_name(unit_name) {
     Some(u) => u
-    None => return Err(@HostValue.HostError::bad_args("unsupported relative unit"))
+    None =>
+      return Err(@HostValue.HostError::bad_args("unsupported relative unit"))
   }
   let txt = self.driver.format_relative_time(
     h.locale,
@@ -348,22 +349,19 @@ pub fn intl_cap_table() -> @cap_table.CapTable[IntlSession] {
           }
         },
       ),
-      @cap_table.OpSpec::new(
-        "close",
-        args=[("id", Int)],
-        ret=Void,
-        fn(s, args) {
-          s.close(@cap_table.arg_int(args, 0))
-          Ok(Void)
-        },
-      ),
+      @cap_table.OpSpec::new("close", args=[("id", Int)], ret=Void, fn(
+        s,
+        args,
+      ) {
+        s.close(@cap_table.arg_int(args, 0))
+        Ok(Void)
+      }),
       @cap_table.OpSpec::new(
         "pluralSelect",
         args=[("id", Int), ("n", Num)],
         ret=Str,
         fn(s, args) {
-          match
-            s.plural_select(@cap_table.arg_int(args, 0), arg_num(args, 1)) {
+          match s.plural_select(@cap_table.arg_int(args, 0), arg_num(args, 1)) {
             Ok(v) => Ok(Str(v))
             Err(e) => Err(e)
           }
@@ -385,17 +383,15 @@ pub fn intl_cap_table() -> @cap_table.CapTable[IntlSession] {
           }
         },
       ),
-      @cap_table.OpSpec::new(
-        "pluralCategories",
-        args=[("id", Int)],
-        ret=Str,
-        fn(s, args) {
-          match s.plural_categories(@cap_table.arg_int(args, 0)) {
-            Ok(v) => Ok(Str(v))
-            Err(e) => Err(e)
-          }
-        },
-      ),
+      @cap_table.OpSpec::new("pluralCategories", args=[("id", Int)], ret=Str, fn(
+        s,
+        args,
+      ) {
+        match s.plural_categories(@cap_table.arg_int(args, 0)) {
+          Ok(v) => Ok(Str(v))
+          Err(e) => Err(e)
+        }
+      }),
       @cap_table.OpSpec::new(
         "relativeFormat",
         args=[("id", Int), ("value", Num), ("unit", Str)],
@@ -443,17 +439,15 @@ pub fn intl_cap_table() -> @cap_table.CapTable[IntlSession] {
           }
         },
       ),
-      @cap_table.OpSpec::new(
-        "canonicalLocale",
-        args=[("tag", Str)],
-        ret=Str,
-        fn(s, args) {
-          match s.canonical_locale(@HostValue.arg_str(args, 0)) {
-            Ok(v) => Ok(Str(v))
-            Err(e) => Err(e)
-          }
-        },
-      ),
+      @cap_table.OpSpec::new("canonicalLocale", args=[("tag", Str)], ret=Str, fn(
+        s,
+        args,
+      ) {
+        match s.canonical_locale(@HostValue.arg_str(args, 0)) {
+          Ok(v) => Ok(Str(v))
+          Err(e) => Err(e)
+        }
+      }),
       @cap_table.OpSpec::new(
         "pluralCategory",
         args=[("tag", Str), ("n", Num)],

@@ -8,10 +8,11 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
     Ok(Int(0)),
   )
   assert_eq(
-    inst.dispatch(
-      "write",
-      [Str("notes/b.bin"), Bytes(b"\x01\x02\x03"), Number(0.0)],
-    ),
+    inst.dispatch("write", [
+      Str("notes/b.bin"),
+      Bytes(b"\x01\x02\x03"),
+      Number(0.0),
+    ]),
     Ok(Int(0)),
   )
   assert_eq(
@@ -23,8 +24,7 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
     inst.dispatch("readBytes", [Str("notes/a.txt"), Number(0.0), Number(64.0)]),
     Ok(ExternalBytes(b"hello-fs")),
   )
-  match
-    inst.dispatch("read", [Str("notes/a.txt"), Number(0.0), Number(5.0)]) {
+  match inst.dispatch("read", [Str("notes/a.txt"), Number(0.0), Number(5.0)]) {
     Ok(Str(json)) =>
       assert_true(json.contains("\"size\":8") && json.contains("\"eof\":false"))
     _ => fail("expected read json")
@@ -45,9 +45,7 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
     inst.dispatch("remove", [Str("notes/c.bin"), Number(0.0)]),
     Ok(Int(0)),
   )
-  assert_true(
-    inst.dispatch("statAsync", [Str("notes/a.txt")]) is Ok(Int(1)),
-  )
+  assert_true(inst.dispatch("statAsync", [Str("notes/a.txt")]) is Ok(Int(1)))
   assert_true(
     inst.dispatch("readAsync", [Str("notes/a.txt"), Number(0.0), Number(64.0)])
     is Ok(Int(2)),
@@ -60,7 +58,11 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
   let erased = mount.erase()
   assert_eq((erased.dispatch)("mkdir", [Str("erased")]), Ok(Int(0)))
   assert_eq(
-    (erased.dispatch)("write", [Str("erased/a.txt"), Str("hello-fs"), Number(0.0)]),
+    (erased.dispatch)("write", [
+      Str("erased/a.txt"),
+      Str("hello-fs"),
+      Number(0.0),
+    ]),
     Ok(Int(0)),
   )
   let ord = erased.ops.search_by(fn(op) { op.name == "readInto" }).unwrap()
@@ -123,7 +125,11 @@ test "fs_cap_mount serves VFS read/write, descriptors, numeric recursive flag, a
     Ok(Str("{\"n\":0,\"size\":8,\"eof\":true}")),
   )
   assert_eq(
-    inst.dispatch("readBytes", [Str("notes/a.txt"), Number(5.0), Number(2147483647.0)]),
+    inst.dispatch("readBytes", [
+      Str("notes/a.txt"),
+      Number(5.0),
+      Number(2147483647.0),
+    ]),
     Ok(ExternalBytes(b"-fs")),
   )
   (erased.close)()

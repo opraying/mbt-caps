@@ -18,10 +18,7 @@ pub fn EmptyCapSource::new() -> EmptyCapSource {
 }
 
 ///|
-pub impl CapSessionSource for EmptyCapSource with fn mount_into(
-  _self,
-  _session,
-) {
+pub impl CapSessionSource for EmptyCapSource with fn mount_into(_self, _session) {
   ()
 }
 
@@ -49,10 +46,7 @@ pub fn MemoryCapSource::new(platform~ : String = "memory") -> MemoryCapSource {
 }
 
 ///|
-pub impl CapSessionSource for MemoryCapSource with fn mount_into(
-  self,
-  session,
-) {
+pub impl CapSessionSource for MemoryCapSource with fn mount_into(self, session) {
   let prefix = session.scope().prefix()
   let get_app_id = fn() { session.effective_app_id() }
   let sys_info = fn() -> AppSysInfo {
@@ -108,9 +102,13 @@ pub impl CapSessionSource for MemoryCapSource with fn mount_into(
   session.mount(
     window_slot,
     @Window.window_cap_mount(
-      driver=Some(@Window.MemoryWindowManager::single_display(800.0, 600.0, 1.0)),
+      driver=Some(
+        @Window.MemoryWindowManager::single_display(800.0, 600.0, 1.0),
+      ),
       get_hooks=fn() {
-        session.primary_window().map(fn(pw) -> @Window.WindowPrimaryHooks {
+        session
+        .primary_window()
+        .map(fn(pw) -> @Window.WindowPrimaryHooks {
           {
             title: pw.title,
             chrome: pw.chrome,

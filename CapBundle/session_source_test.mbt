@@ -702,7 +702,7 @@ impl @caps_location.LocationDriver for DeferredLocationDriver with fn reverse_ge
 
 ///|
 test "two concurrent CapSessions sharing NativeCapBundle isolate pollResult, drainEvents, and wakes" {
-  let iap_drv : MultiDeferredIapDriver = { pending_queries: [] }
+  let iap_drv : MultiDeferredIapDriver = { pending_queries: [], }
   let loc_inner = @caps_location.MemoryLocationDriver::new(supported=true)
   let loc_drv : DeferredLocationDriver = {
     inner: loc_inner,
@@ -731,7 +731,8 @@ test "two concurrent CapSessions sharing NativeCapBundle isolate pollResult, dra
       Str("query_products"),
       Str("{\"ids\":[\"pro\"],\"kind\":\"non_consumable\"}"),
     ]) {
-    Ok(Str(s)) => assert_true(s.contains("\"pending\":true") && s.contains("req_1"))
+    Ok(Str(s)) =>
+      assert_true(s.contains("\"pending\":true") && s.contains("req_1"))
     _ => fail("expected pending req_1 for session A")
   }
   match
@@ -740,13 +741,14 @@ test "two concurrent CapSessions sharing NativeCapBundle isolate pollResult, dra
       Str("query_products"),
       Str("{\"ids\":[\"plus\"],\"kind\":\"non_consumable\"}"),
     ]) {
-    Ok(Str(s)) => assert_true(s.contains("\"pending\":true") && s.contains("req_1"))
+    Ok(Str(s)) =>
+      assert_true(s.contains("\"pending\":true") && s.contains("req_1"))
     _ => fail("expected pending req_1 for session B")
   }
   assert_eq(iap_drv.pending_queries.length(), 2)
 
   // Completing session A wakes only session A and leaves session B pending.
-  (iap_drv.pending_queries[0])(
+  iap_drv.pending_queries[0](
     Ok([
       {
         id: "pro",
@@ -779,7 +781,7 @@ test "two concurrent CapSessions sharing NativeCapBundle isolate pollResult, dra
   }
 
   // Completing session B wakes only session B and returns session B's product.
-  (iap_drv.pending_queries[1])(
+  iap_drv.pending_queries[1](
     Ok([
       {
         id: "plus",
@@ -933,7 +935,7 @@ test "ecosystem poll_result enforces service-tag isolation and top-level ecosyst
   )
 
   // Complete location request; cross-service poll_result must neither read nor consume it.
-  (loc_drv.pending_locates[0])(
+  loc_drv.pending_locates[0](
     Ok(@caps_location.Coordinates::new(48.8566, 2.3522, timestamp_ms=3000L)),
   )
   assert_eq(
@@ -979,7 +981,7 @@ test "ecosystem poll_result enforces service-tag isolation and top-level ecosyst
     Ok(Str(s)) => assert_true(s.contains("req_1"))
     _ => fail("expected pending location req_1 on wildcard session")
   }
-  (loc_drv.pending_locates[1])(
+  loc_drv.pending_locates[1](
     Ok(@caps_location.Coordinates::new(51.5074, -0.1278, timestamp_ms=4000L)),
   )
   assert_eq(

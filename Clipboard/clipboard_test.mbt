@@ -189,10 +189,11 @@ test "clipboard_cap_table and ClipboardSession support ordinal dispatch, typed b
     _ => abort("unexpected readType result")
   }
   assert_true(
-    live.dispatch(
-      "writeRgba",
-      [Number(1.0), Number(1.0), Bytes(b"\x11\x22\x33\x44")],
-    )
+    live.dispatch("writeRgba", [
+      Number(1.0),
+      Number(1.0),
+      Bytes(b"\x11\x22\x33\x44"),
+    ])
     is Ok(Bool(true)),
   )
   assert_true(live.dispatch("hasImage", []) is Ok(Bool(true)))
@@ -200,10 +201,7 @@ test "clipboard_cap_table and ClipboardSession support ordinal dispatch, typed b
     Ok(Str(meta)) => assert_true(meta.contains("\"width\":1"))
     _ => abort("unexpected getImage result")
   }
-  assert_eq(
-    live.dispatch("writeFiles", [Str("[\"/tmp/a.txt\"]")]),
-    Ok(Int(1)),
-  )
+  assert_eq(live.dispatch("writeFiles", [Str("[\"/tmp/a.txt\"]")]), Ok(Int(1)))
   assert_eq(live.dispatch("getFiles", []), Ok(Str("[\"/tmp/a.txt\"]")))
   assert_true(live.dispatch("clear", []) is Ok(Void))
   assert_eq(live.dispatch("read", []), Ok(Str("")))

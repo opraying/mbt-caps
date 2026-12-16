@@ -14,48 +14,42 @@ pub fn dialog_cap_table() -> @cap_table.CapTable[DialogHost] {
     "dialog",
     doc="Native file open/save dialogs and modal message boxes.",
     [
-      @cap_table.OpSpec::new(
-        "openFile",
-        args=[("specJson", Str)],
-        ret=Str,
-        fn(h, args) {
-          let spec = parse_open_file_dialog_json(@HostValue.arg_str(args, 0)) catch {
-            e => return Err(@HostValue.HostError::bad_args("\{e}"))
-          }
-          let res = h.show(OpenFile(spec)) catch {
-            e => return Err(@HostValue.HostError::internal("\{e}"))
-          }
-          Ok(Str(dialog_result_json(res).stringify()))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "saveFile",
-        args=[("specJson", Str)],
-        ret=Str,
-        fn(h, args) {
-          let spec = parse_save_file_dialog_json(@HostValue.arg_str(args, 0)) catch {
-            e => return Err(@HostValue.HostError::bad_args("\{e}"))
-          }
-          let res = h.show(SaveFile(spec)) catch {
-            e => return Err(@HostValue.HostError::internal("\{e}"))
-          }
-          Ok(Str(dialog_result_json(res).stringify()))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "messageBox",
-        args=[("specJson", Str)],
-        ret=Str,
-        fn(h, args) {
-          let spec = parse_message_box_json(@HostValue.arg_str(args, 0)) catch {
-            e => return Err(@HostValue.HostError::bad_args("\{e}"))
-          }
-          let res = h.show(MessageBox(spec)) catch {
-            e => return Err(@HostValue.HostError::internal("\{e}"))
-          }
-          Ok(Str(dialog_result_json(res).stringify()))
-        },
-      ),
+      @cap_table.OpSpec::new("openFile", args=[("specJson", Str)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        let spec = parse_open_file_dialog_json(@HostValue.arg_str(args, 0)) catch {
+          e => return Err(@HostValue.HostError::bad_args("\{e}"))
+        }
+        let res = h.show(OpenFile(spec)) catch {
+          e => return Err(@HostValue.HostError::internal("\{e}"))
+        }
+        Ok(Str(dialog_result_json(res).stringify()))
+      }),
+      @cap_table.OpSpec::new("saveFile", args=[("specJson", Str)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        let spec = parse_save_file_dialog_json(@HostValue.arg_str(args, 0)) catch {
+          e => return Err(@HostValue.HostError::bad_args("\{e}"))
+        }
+        let res = h.show(SaveFile(spec)) catch {
+          e => return Err(@HostValue.HostError::internal("\{e}"))
+        }
+        Ok(Str(dialog_result_json(res).stringify()))
+      }),
+      @cap_table.OpSpec::new("messageBox", args=[("specJson", Str)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        let spec = parse_message_box_json(@HostValue.arg_str(args, 0)) catch {
+          e => return Err(@HostValue.HostError::bad_args("\{e}"))
+        }
+        let res = h.show(MessageBox(spec)) catch {
+          e => return Err(@HostValue.HostError::internal("\{e}"))
+        }
+        Ok(Str(dialog_result_json(res).stringify()))
+      }),
     ],
   )
 }
@@ -82,29 +76,25 @@ pub fn notifications_cap_table() -> @cap_table.CapTable[NotificationHost] {
     "notifications",
     doc="Session-scoped OS user notifications and action events.",
     [
-      @cap_table.OpSpec::new(
-        "show",
-        args=[("specJson", Str)],
-        ret=Bool,
-        fn(h, args) {
-          let spec = parse_notification_json(@HostValue.arg_str(args, 0)) catch {
-            e => return Err(@HostValue.HostError::bad_args("\{e}"))
-          }
-          h.show(spec) catch {
-            e => return Err(@HostValue.HostError::internal("\{e}"))
-          }
-          Ok(Bool(true))
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "close",
-        args=[("id", Str)],
-        ret=Void,
-        fn(h, args) {
-          h.close(@HostValue.arg_str(args, 0))
-          Ok(Void)
-        },
-      ),
+      @cap_table.OpSpec::new("show", args=[("specJson", Str)], ret=Bool, fn(
+        h,
+        args,
+      ) {
+        let spec = parse_notification_json(@HostValue.arg_str(args, 0)) catch {
+          e => return Err(@HostValue.HostError::bad_args("\{e}"))
+        }
+        h.show(spec) catch {
+          e => return Err(@HostValue.HostError::internal("\{e}"))
+        }
+        Ok(Bool(true))
+      }),
+      @cap_table.OpSpec::new("close", args=[("id", Str)], ret=Void, fn(
+        h,
+        args,
+      ) {
+        h.close(@HostValue.arg_str(args, 0))
+        Ok(Void)
+      }),
       @cap_table.OpSpec::new("closeAll", ret=Void, fn(h, _args) {
         h.close_all()
         Ok(Void)

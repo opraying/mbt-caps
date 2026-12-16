@@ -1833,10 +1833,7 @@ test "CapSession allowed_caps tamper-proofing, SessionScope::child, and dispatch
   let eco_child = eco_parent.child(
     allowed_caps=Some(["ecosystem", "ecosystem.location"]),
   )
-  assert_eq(
-    eco_child.allowed_caps,
-    Some(["ecosystem", "ecosystem.location"]),
-  )
+  assert_eq(eco_child.allowed_caps, Some(["ecosystem", "ecosystem.location"]))
   let eco_child_filtered = eco_parent.child(
     allowed_caps=Some(["ecosystem", "ecosystem.location", "tray"]),
   )

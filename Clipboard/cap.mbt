@@ -29,7 +29,7 @@ pub fn ClipboardSession::new(driver : &ClipboardDriver) -> ClipboardSession {
 ///|
 fn ClipboardSession::stash_blob(self : ClipboardSession, b : Bytes) -> Int32 {
   while self.blobs.length() >= MAX_CLIPBOARD_SESSION_BLOBS &&
-    !self.blob_order.is_empty() {
+        !self.blob_order.is_empty() {
     let old_id = self.blob_order.remove(0)
     self.blobs.remove(old_id)
   }
@@ -65,7 +65,10 @@ pub fn ClipboardSession::read_text(self : ClipboardSession) -> String {
 }
 
 ///|
-pub fn ClipboardSession::write_text(self : ClipboardSession, s : String) -> Unit {
+pub fn ClipboardSession::write_text(
+  self : ClipboardSession,
+  s : String,
+) -> Unit {
   self.typed.remove("text/plain")
   self.typed.remove("text/html")
   self.host.write_text(s)
@@ -231,26 +234,22 @@ pub fn clipboard_cap_table() -> @cap_table.CapTable[ClipboardSession] {
       @cap_table.OpSpec::new("read", ret=Str, fn(s, _args) {
         Ok(Str(s.read_text()))
       }),
-      @cap_table.OpSpec::new(
-        "write",
-        args=[("text", Str)],
-        ret=Void,
-        fn(s, args) {
-          s.write_text(@HostValue.arg_str(args, 0))
-          Ok(Void)
-        },
-      ),
-      @cap_table.OpSpec::new(
-        "readType",
-        args=[("mime", Str)],
-        ret=Opt(Int),
-        fn(s, args) {
-          match s.read_type(@HostValue.arg_str(args, 0)) {
-            Some(id) => Ok(Int(id))
-            None => Ok(Undef)
-          }
-        },
-      ),
+      @cap_table.OpSpec::new("write", args=[("text", Str)], ret=Void, fn(
+        s,
+        args,
+      ) {
+        s.write_text(@HostValue.arg_str(args, 0))
+        Ok(Void)
+      }),
+      @cap_table.OpSpec::new("readType", args=[("mime", Str)], ret=Opt(Int), fn(
+        s,
+        args,
+      ) {
+        match s.read_type(@HostValue.arg_str(args, 0)) {
+          Some(id) => Ok(Int(id))
+          None => Ok(Undef)
+        }
+      }),
       @cap_table.OpSpec::new(
         "writeType",
         args=[("mime", Str), ("data", Bytes)],
@@ -264,17 +263,15 @@ pub fn clipboard_cap_table() -> @cap_table.CapTable[ClipboardSession] {
           Ok(Void)
         },
       ),
-      @cap_table.OpSpec::new(
-        "bytes",
-        args=[("id", Int)],
-        ret=Opt(Bytes),
-        fn(s, args) {
-          match s.take_bytes(@cap_table.arg_int(args, 0)) {
-            Some(b) => Ok(ExternalBytes(b))
-            None => Ok(Undef)
-          }
-        },
-      ),
+      @cap_table.OpSpec::new("bytes", args=[("id", Int)], ret=Opt(Bytes), fn(
+        s,
+        args,
+      ) {
+        match s.take_bytes(@cap_table.arg_int(args, 0)) {
+          Some(b) => Ok(ExternalBytes(b))
+          None => Ok(Undef)
+        }
+      }),
       @cap_table.OpSpec::new("hasImage", ret=Bool, fn(s, _args) {
         Ok(Bool(s.has_image()))
       }),
@@ -319,12 +316,12 @@ pub fn clipboard_cap_table() -> @cap_table.CapTable[ClipboardSession] {
       @cap_table.OpSpec::new("hasFiles", ret=Bool, fn(s, _args) {
         Ok(Bool(s.has_files()))
       }),
-      @cap_table.OpSpec::new(
-        "writeFiles",
-        args=[("pathsJson", Str)],
-        ret=Int,
-        fn(s, args) { Ok(Int(s.write_files_json(@HostValue.arg_str(args, 0)))) },
-      ),
+      @cap_table.OpSpec::new("writeFiles", args=[("pathsJson", Str)], ret=Int, fn(
+        s,
+        args,
+      ) {
+        Ok(Int(s.write_files_json(@HostValue.arg_str(args, 0))))
+      }),
       @cap_table.OpSpec::new("clear", ret=Void, fn(s, _args) {
         s.clear()
         Ok(Void)

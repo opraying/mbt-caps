@@ -35,11 +35,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
     [
       @cap_table.OpSpec::new(
         "read",
-        args=[
-          ("path", Str),
-          ("offset", Opt(Int53)),
-          ("maxBytes", Opt(Int)),
-        ],
+        args=[("path", Str), ("offset", Opt(Int53)), ("maxBytes", Opt(Int))],
         ret=Str,
         fn(h, args) {
           let p = @HostValue.arg_str(args, 0)
@@ -60,11 +56,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
       ),
       @cap_table.OpSpec::new(
         "readBytes",
-        args=[
-          ("path", Str),
-          ("offset", Opt(Int53)),
-          ("maxBytes", Opt(Int)),
-        ],
+        args=[("path", Str), ("offset", Opt(Int53)), ("maxBytes", Opt(Int))],
         ret=Bytes,
         fn(h, args) {
           let p = @HostValue.arg_str(args, 0)
@@ -78,11 +70,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
       ),
       @cap_table.OpSpec::new(
         "write",
-        args=[
-          ("path", Str),
-          ("data", Opt(BytesOrStr)),
-          ("mode", Opt(Int)),
-        ],
+        args=[("path", Str), ("data", Opt(BytesOrStr)), ("mode", Opt(Int))],
         ret=Int,
         fn(h, args) {
           match decode_fs_write_payload(args, 1) {
@@ -103,12 +91,12 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           }
         },
       ),
-      @cap_table.OpSpec::new(
-        "stat",
-        args=[("path", Str)],
-        ret=Str,
-        fn(h, args) { Ok(Str(h.stat_json(@HostValue.arg_str(args, 0)))) },
-      ),
+      @cap_table.OpSpec::new("stat", args=[("path", Str)], ret=Str, fn(
+        h,
+        args,
+      ) {
+        Ok(Str(h.stat_json(@HostValue.arg_str(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "list",
         args=[("path", Str), ("limit", Opt(Int))],
@@ -124,12 +112,12 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           )
         },
       ),
-      @cap_table.OpSpec::new(
-        "mkdir",
-        args=[("path", Str)],
-        ret=Int,
-        fn(h, args) { Ok(Int(h.mkdir(@HostValue.arg_str(args, 0)))) },
-      ),
+      @cap_table.OpSpec::new("mkdir", args=[("path", Str)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        Ok(Int(h.mkdir(@HostValue.arg_str(args, 0))))
+      }),
       @cap_table.OpSpec::new(
         "remove",
         args=[("path", Str), ("recursive", Opt(Bool))],
@@ -137,10 +125,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         fn(h, args) {
           Ok(
             Int(
-              h.remove(
-                @HostValue.arg_str(args, 0),
-                arg_bool_or_false(args, 1),
-              ),
+              h.remove(@HostValue.arg_str(args, 0), arg_bool_or_false(args, 1)),
             ),
           )
         },
@@ -152,10 +137,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         fn(h, args) {
           Ok(
             Int(
-              h.rename(
-                @HostValue.arg_str(args, 0),
-                @HostValue.arg_str(args, 1),
-              ),
+              h.rename(@HostValue.arg_str(args, 0), @HostValue.arg_str(args, 1)),
             ),
           )
         },
@@ -181,24 +163,21 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           )
         },
       ),
-      @cap_table.OpSpec::new(
-        "close",
-        args=[("fd", Int)],
-        ret=Int,
-        fn(h, args) { Ok(Int(h.close_fd(@cap_table.arg_int(args, 0)))) },
-      ),
+      @cap_table.OpSpec::new("close", args=[("fd", Int)], ret=Int, fn(h, args) {
+        Ok(Int(h.close_fd(@cap_table.arg_int(args, 0))))
+      }),
       @cap_table.OpSpec::new("asyncBackend", ret=Str, fn(_h, _args) {
         Ok(Str("native-disk"))
       }),
       @cap_table.OpSpec::new("completionWake", ret=Bool, fn(_h, _args) {
         Ok(Bool(true))
       }),
-      @cap_table.OpSpec::new(
-        "cancelAsync",
-        args=[("id", Opt(Int))],
-        ret=Bool,
-        fn(_h, _args) { Ok(Bool(false)) },
-      ),
+      @cap_table.OpSpec::new("cancelAsync", args=[("id", Opt(Int))], ret=Bool, fn(
+        _h,
+        _args,
+      ) {
+        Ok(Bool(false))
+      }),
       @cap_table.OpSpec::new(
         "readAllAsync",
         args=[("path", Opt(Str)), ("maxBytes", Opt(Int))],
@@ -210,11 +189,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
       ),
       @cap_table.OpSpec::new(
         "readAsync",
-        args=[
-          ("path", Str),
-          ("offset", Opt(Int53)),
-          ("maxBytes", Opt(Int)),
-        ],
+        args=[("path", Str), ("offset", Opt(Int53)), ("maxBytes", Opt(Int))],
         ret=Int,
         fn(h, args) {
           let id = h.next_id
@@ -240,11 +215,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
       ),
       @cap_table.OpSpec::new(
         "writeAsync",
-        args=[
-          ("path", Str),
-          ("data", Opt(BytesOrStr)),
-          ("mode", Opt(Int)),
-        ],
+        args=[("path", Str), ("data", Opt(BytesOrStr)), ("mode", Opt(Int))],
         ret=Int,
         fn(h, args) {
           let id = h.next_id
@@ -283,28 +254,26 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           Ok(Int(id))
         },
       ),
-      @cap_table.OpSpec::new(
-        "statAsync",
-        args=[("path", Str)],
-        ret=Int,
-        fn(h, args) {
-          let id = h.next_id
-          h.next_id = id + 1
-          let st = h.stat_json(@HostValue.arg_str(args, 0))
-          if st.contains("\"error\"") {
-            h.push_packet(
-              "{\"id\":\{id},\"op\":\"stat\",\"ok\":false,\"error\":\"not found\"}",
-              [],
-            )
-          } else {
-            h.push_packet(
-              "{\"id\":\{id},\"op\":\"stat\",\"ok\":true,\"value\":\{st}}",
-              [],
-            )
-          }
-          Ok(Int(id))
-        },
-      ),
+      @cap_table.OpSpec::new("statAsync", args=[("path", Str)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        let id = h.next_id
+        h.next_id = id + 1
+        let st = h.stat_json(@HostValue.arg_str(args, 0))
+        if st.contains("\"error\"") {
+          h.push_packet(
+            "{\"id\":\{id},\"op\":\"stat\",\"ok\":false,\"error\":\"not found\"}",
+            [],
+          )
+        } else {
+          h.push_packet(
+            "{\"id\":\{id},\"op\":\"stat\",\"ok\":true,\"value\":\{st}}",
+            [],
+          )
+        }
+        Ok(Int(id))
+      }),
       @cap_table.OpSpec::new(
         "listAsync",
         args=[("path", Str), ("limit", Opt(Int))],
@@ -330,29 +299,27 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
           Ok(Int(id))
         },
       ),
-      @cap_table.OpSpec::new(
-        "mkdirAsync",
-        args=[("path", Str)],
-        ret=Int,
-        fn(h, args) {
-          let id = h.next_id
-          h.next_id = id + 1
-          if h.mkdir(@HostValue.arg_str(args, 0)) == 0 {
-            h.push_packet(
-              "{\"id\":\{id},\"op\":\"mkdir\",\"ok\":true,\"value\":null}",
-              [],
-            )
-          } else {
-            h.push_packet(
-              "{\"id\":\{id},\"op\":\"mkdir\",\"ok\":false,\"error\":" +
-              fs_json_quote(h.last_error) +
-              "}",
-              [],
-            )
-          }
-          Ok(Int(id))
-        },
-      ),
+      @cap_table.OpSpec::new("mkdirAsync", args=[("path", Str)], ret=Int, fn(
+        h,
+        args,
+      ) {
+        let id = h.next_id
+        h.next_id = id + 1
+        if h.mkdir(@HostValue.arg_str(args, 0)) == 0 {
+          h.push_packet(
+            "{\"id\":\{id},\"op\":\"mkdir\",\"ok\":true,\"value\":null}",
+            [],
+          )
+        } else {
+          h.push_packet(
+            "{\"id\":\{id},\"op\":\"mkdir\",\"ok\":false,\"error\":" +
+            fs_json_quote(h.last_error) +
+            "}",
+            [],
+          )
+        }
+        Ok(Int(id))
+      }),
       @cap_table.OpSpec::new(
         "removeAsync",
         args=[("path", Str), ("recursive", Opt(Bool))],
@@ -384,10 +351,7 @@ pub fn fs_cap_table() -> @cap_table.CapTable[SessionFsHost] {
         fn(h, args) {
           let id = h.next_id
           h.next_id = id + 1
-          if h.rename(
-              @HostValue.arg_str(args, 0),
-              @HostValue.arg_str(args, 1),
-            ) ==
+          if h.rename(@HostValue.arg_str(args, 0), @HostValue.arg_str(args, 1)) ==
             0 {
             h.push_packet(
               "{\"id\":\{id},\"op\":\"rename\",\"ok\":true,\"value\":null}",
