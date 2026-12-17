@@ -18,6 +18,8 @@ pub fn arg_json(ArrayView[@HostValue.HostArg], Int32) -> @json.Json
 
 pub fn arg_opt_str(ArrayView[@HostValue.HostArg], Int32) -> String?
 
+pub fn is_ts_reserved_word(String) -> Bool
+
 pub fn mbt_ns_prefix(String) -> String
 
 pub fn render_mbt_js_facade(String, String, Array[NamedType], Array[(String, Array[(String, TypeDesc)], TypeDesc, String, Bool)], Array[EventSpec], zero_copy_input_bytes? : Bool, variadic_tails? : Array[TypeDesc?], output_args? : Array[Int32], ns_prefix? : String) -> String

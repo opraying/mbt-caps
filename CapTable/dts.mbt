@@ -310,10 +310,26 @@ pub fn render_namespace_dts(
     )
   }
   write_doc(sb, "", doc)
-  sb.write_string("export declare namespace \{ts_namespace_ident(ns)} {\n")
+  let ident = ts_namespace_ident(ns)
+  // An op named with a reserved word (`secrets.delete`) can't be a
+  // `function` in a namespace: then the namespace keeps only types plus an
+  // `Api$` interface, and a same-named const carries the value
+  // (`typeof ns` stays the call surface).
+  let reserved_ops = ops
+    .iter()
+    .any(fn(op) { !op.4 && is_ts_reserved_word(op.0) })
+  let (ind, fn_kw) = if reserved_ops {
+    ("    ", "")
+  } else {
+    ("  ", "function ")
+  }
+  sb.write_string("export declare namespace \{ident} {\n")
   for nt in types {
     write_named(sb, nt, "  ", types)
     sb.write_string("\n")
+  }
+  if reserved_ops {
+    sb.write_string("  interface Api$ {\n")
   }
   for i, op in ops {
     let (name, args, ret, op_doc, hidden) = op
@@ -326,9 +342,9 @@ pub fn render_namespace_dts(
       None
     }
     let out_arg = if i < output_args.length() { output_args[i] } else { -1 }
-    write_doc(sb, "  ", format_op_doc(op_doc, args, types))
+    write_doc(sb, ind, format_op_doc(op_doc, args, types))
     sb.write_string(
-      "  function \{name}(\{ts_params(args, types, variadic_tail=tail_ty, output_arg=out_arg)}): \{ts_type(ret, Ret, "  ", types)};\n",
+      "\{ind}\{fn_kw}\{name}(\{ts_params(args, types, variadic_tail=tail_ty, output_arg=out_arg)}): \{ts_type(ret, Ret, ind, types)};\n",
     )
   }
   for ev in events {
@@ -337,14 +353,74 @@ pub fn render_namespace_dts(
     } else {
       ev.doc + " Returns the unsubscribe function."
     }
-    write_doc(sb, "  ", ev_doc)
+    write_doc(sb, ind, ev_doc)
     let payload = payload_type_name(ev, types)
     sb.write_string(
-      "  function \{ev.helper_name()}(cb: (event: \{payload}) => void): () => void;\n",
+      "\{ind}\{fn_kw}\{ev.helper_name()}(cb: (event: \{payload}) => void): () => void;\n",
     )
   }
-  sb.write_string("}\n")
+  if reserved_ops {
+    sb.write_string("  }\n}\n")
+    sb.write_string("export declare const \{ident}: \{ident}.Api$;\n")
+  } else {
+    sb.write_string("}\n")
+  }
   sb.to_string()
+}
+
+///|
+/// ECMAScript reserved words (incl. strict-mode ones): not usable as a
+/// declaration name such as `function delete()`.
+pub fn is_ts_reserved_word(name : String) -> Bool {
+  match name {
+    "break"
+    | "case"
+    | "catch"
+    | "class"
+    | "const"
+    | "continue"
+    | "debugger"
+    | "default"
+    | "delete"
+    | "do"
+    | "else"
+    | "enum"
+    | "export"
+    | "extends"
+    | "false"
+    | "finally"
+    | "for"
+    | "function"
+    | "if"
+    | "import"
+    | "in"
+    | "instanceof"
+    | "new"
+    | "null"
+    | "return"
+    | "super"
+    | "switch"
+    | "this"
+    | "throw"
+    | "true"
+    | "try"
+    | "typeof"
+    | "var"
+    | "void"
+    | "while"
+    | "with"
+    | "implements"
+    | "interface"
+    | "let"
+    | "package"
+    | "private"
+    | "protected"
+    | "public"
+    | "static"
+    | "yield"
+    | "await" => true
+    _ => false
+  }
 }
 
 ///|
