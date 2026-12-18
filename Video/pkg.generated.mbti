@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "opraying/caps/Video"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct MemoryVideoDriver {
+  // private fields
+}
+pub fn MemoryVideoDriver::advance(Self, Double) -> Unit
+pub fn MemoryVideoDriver::is_muted(Self, Int32) -> Bool?
+pub fn MemoryVideoDriver::new(supported? : Bool) -> Self
+pub fn MemoryVideoDriver::volume(Self, Int32) -> Double?
+pub impl VideoDriver for MemoryVideoDriver
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VideoInfo {
+  width : Int32
+  height : Int32
+  duration : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VideoSource {
+  File(String)
+  Url(String)
+  Bytes(Bytes)
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait VideoDriver {
+  fn is_supported(Self) -> Bool
+  fn backend_name(Self) -> String
+  fn last_error(Self) -> String
+  fn open_source(Self, VideoSource) -> Int32
+  fn close_source(Self, Int32) -> Bool
+  fn info(Self, Int32) -> VideoInfo?
+  fn play(Self, Int32) -> Bool
+  fn pause(Self, Int32) -> Bool
+  fn seek_to(Self, Int32, Double) -> Bool
+  fn set_looping(Self, Int32, Bool) -> Bool
+  fn set_muted(Self, Int32, Bool) -> Bool
+  fn set_volume(Self, Int32, Double) -> Bool
+  fn current_time(Self, Int32) -> Double
+  fn is_playing(Self, Int32) -> Bool
+  fn is_ended(Self, Int32) -> Bool
+  fn frame_rgba(Self, Int32) -> (Int32, Int32, Bytes)?
+}

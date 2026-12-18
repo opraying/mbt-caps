@@ -2,8 +2,8 @@
 /// MemoryVideoDriver replaces the platform driver: source lifecycle,
 /// transport, looping/end behavior and deterministic frames.
 test "memory video driver: transport, looping, frames" {
-  let mem = MemoryVideoDriver::new()
-  let drv : &VideoDriver = mem
+  let mem = @video.MemoryVideoDriver::new()
+  let drv : &@video.VideoDriver = mem
   let src = drv.open_source(Bytes(Bytes::make(16, 0)))
   assert_true(src > 0)
   let info = drv.info(src).unwrap()
@@ -51,8 +51,8 @@ test "memory video driver: transport, looping, frames" {
 
 ///|
 test "memory video driver: unsupported driver declines open" {
-  let mem = MemoryVideoDriver::new(supported=false)
-  let drv : &VideoDriver = mem
+  let mem = @video.MemoryVideoDriver::new(supported=false)
+  let drv : &@video.VideoDriver = mem
   assert_true(!drv.is_supported())
   assert_eq(drv.open_source(Url("https://example.invalid/v.mp4")), -1)
   assert_true(drv.last_error().length() > 0)

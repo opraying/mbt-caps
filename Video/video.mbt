@@ -79,15 +79,8 @@ pub struct MemoryVideoDriver {
 }
 
 ///|
-pub fn MemoryVideoDriver::new(
-  supported~ : Bool = true,
-) -> MemoryVideoDriver {
-  {
-    supported,
-    next_id: 1,
-    sources: Map([]),
-    error: "",
-  }
+pub fn MemoryVideoDriver::new(supported~ : Bool = true) -> MemoryVideoDriver {
+  { supported, next_id: 1, sources: Map([]), error: "", }
 }
 
 ///|
@@ -114,7 +107,7 @@ pub fn MemoryVideoDriver::advance(
               playing = false
             }
           }
-          self.sources[id] = { ..v, t, playing }
+          self.sources[id] = { ..v, t, playing, }
         }
       None => ()
     }
@@ -127,8 +120,26 @@ pub impl VideoDriver for MemoryVideoDriver with fn is_supported(self) {
 }
 
 ///|
-pub impl VideoDriver for MemoryVideoDriver with fn backend_name(self) {
+pub impl VideoDriver for MemoryVideoDriver with fn backend_name(_) {
   "memory"
+}
+
+///|
+/// The muted flag of `id`, or `None` for an unknown source.
+pub fn MemoryVideoDriver::is_muted(
+  self : MemoryVideoDriver,
+  id : Int32,
+) -> Bool? {
+  self.sources.get(id).map(fn(v) { v.muted })
+}
+
+///|
+/// The volume (0.0–1.0) of `id`, or `None` for an unknown source.
+pub fn MemoryVideoDriver::volume(
+  self : MemoryVideoDriver,
+  id : Int32,
+) -> Double? {
+  self.sources.get(id).map(fn(v) { v.volume })
 }
 
 ///|
@@ -137,10 +148,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn last_error(self) {
 }
 
 ///|
-pub impl VideoDriver for MemoryVideoDriver with fn open_source(
-  self,
-  src,
-) {
+pub impl VideoDriver for MemoryVideoDriver with fn open_source(self, src) {
   if !self.supported {
     self.error = "memory video driver unsupported"
     return -1
@@ -162,10 +170,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn open_source(
 }
 
 ///|
-pub impl VideoDriver for MemoryVideoDriver with fn close_source(
-  self,
-  id,
-) {
+pub impl VideoDriver for MemoryVideoDriver with fn close_source(self, id) {
   if self.sources.get(id) is Some(_) {
     self.sources.remove(id)
     true
@@ -177,8 +182,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn close_source(
 ///|
 pub impl VideoDriver for MemoryVideoDriver with fn info(self, id) {
   match self.sources.get(id) {
-    Some(v) =>
-      Some({ width: v.width, height: v.height, duration: v.duration })
+    Some(v) => Some({ width: v.width, height: v.height, duration: v.duration, })
     None => None
   }
 }
@@ -188,7 +192,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn play(self, id) {
   match self.sources.get(id) {
     Some(v) => {
       let t = if v.t >= v.duration { 0.0 } else { v.t }
-      self.sources[id] = { ..v, t, playing: true }
+      self.sources[id] = { ..v, t, playing: true, }
       true
     }
     None => false
@@ -199,7 +203,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn play(self, id) {
 pub impl VideoDriver for MemoryVideoDriver with fn pause(self, id) {
   match self.sources.get(id) {
     Some(v) => {
-      self.sources[id] = { ..v, playing: false }
+      self.sources[id] = { ..v, playing: false, }
       true
     }
     None => false
@@ -217,7 +221,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn seek_to(self, id, t) {
       } else {
         t
       }
-      self.sources[id] = { ..v, t: nt }
+      self.sources[id] = { ..v, t: nt, }
       true
     }
     None => false
@@ -225,14 +229,10 @@ pub impl VideoDriver for MemoryVideoDriver with fn seek_to(self, id, t) {
 }
 
 ///|
-pub impl VideoDriver for MemoryVideoDriver with fn set_looping(
-  self,
-  id,
-  on,
-) {
+pub impl VideoDriver for MemoryVideoDriver with fn set_looping(self, id, on) {
   match self.sources.get(id) {
     Some(v) => {
-      self.sources[id] = { ..v, looping: on }
+      self.sources[id] = { ..v, looping: on, }
       true
     }
     None => false
@@ -240,14 +240,10 @@ pub impl VideoDriver for MemoryVideoDriver with fn set_looping(
 }
 
 ///|
-pub impl VideoDriver for MemoryVideoDriver with fn set_muted(
-  self,
-  id,
-  on,
-) {
+pub impl VideoDriver for MemoryVideoDriver with fn set_muted(self, id, on) {
   match self.sources.get(id) {
     Some(v) => {
-      self.sources[id] = { ..v, muted: on }
+      self.sources[id] = { ..v, muted: on, }
       true
     }
     None => false
@@ -255,11 +251,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn set_muted(
 }
 
 ///|
-pub impl VideoDriver for MemoryVideoDriver with fn set_volume(
-  self,
-  id,
-  v,
-) {
+pub impl VideoDriver for MemoryVideoDriver with fn set_volume(self, id, v) {
   match self.sources.get(id) {
     Some(src) => {
       let volume = if v.is_nan() || v < 0.0 {
@@ -269,7 +261,7 @@ pub impl VideoDriver for MemoryVideoDriver with fn set_volume(
       } else {
         v
       }
-      self.sources[id] = { ..src, volume }
+      self.sources[id] = { ..src, volume, }
       true
     }
     None => false
