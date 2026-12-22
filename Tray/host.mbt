@@ -313,11 +313,20 @@ pub struct TrayHost {
   priv driver : &TrayDriver
   priv trays : Map[String, TraySpec]
   priv pending_events : Array[(String, TrayEvent)]
+  priv listeners : Map[String, (TrayEvent) -> Unit]
 }
 
 ///|
 pub fn TrayHost::new(driver : &TrayDriver) -> TrayHost {
-  { driver, trays: Map([]), pending_events: [], }
+  { driver, trays: Map([]), pending_events: [], listeners: Map([]), }
+}
+
+///|
+fn TrayHost::deliver(self : TrayHost, id : String, ev : TrayEvent) -> Unit {
+  match self.listeners.get(id) {
+    Some(call) => call(ev)
+    None => self.pending_events.push((id, ev))
+  }
 }
 
 ///|
@@ -326,12 +335,16 @@ pub fn TrayHost::is_supported(self : TrayHost) -> Bool {
 }
 
 ///|
+/// Show a tray item. With `on_event` its events (chosen menu items included)
+/// call it, on the main thread; without it they wait in the queue for
+/// `take_events`.
 pub fn TrayHost::create(
   self : TrayHost,
   id : String,
   title~ : String = "",
   tooltip~ : String = "",
   icon_name~ : String? = None,
+  on_event? : (TrayEvent) -> Unit,
 ) -> Result[Unit, String] {
   let clean_id = trim_ascii(id)
   if clean_id == "" {
@@ -341,10 +354,13 @@ pub fn TrayHost::create(
     self.driver.destroy(clean_id)
     ignore(self.trays.remove(clean_id))
   }
-  let events = self.pending_events
+  match on_event {
+    Some(call) => self.listeners.set(clean_id, call)
+    None => self.listeners.remove(clean_id)
+  }
   match
     self.driver.create(clean_id, title, tooltip, icon_name, fn(ev) {
-      events.push((clean_id, ev))
+      self.deliver(clean_id, ev)
     }) {
     Ok(_) => {
       self.trays.set(clean_id, {
@@ -474,8 +490,9 @@ fn TrayHost::apply_menu_internal(
         } catch {
           _ => None
         }
-        host.pending_events.push(
-          (id, TrayEvent::Click(item_id=clicked_id, checked=checked_state)),
+        host.deliver(
+          id,
+          TrayEvent::Click(item_id=clicked_id, checked=checked_state),
         )
       }
       None => ()
@@ -534,6 +551,7 @@ pub fn TrayHost::destroy(self : TrayHost, id : String) -> Bool {
   let had = self.trays.contains(id)
   self.driver.destroy(id)
   ignore(self.trays.remove(id))
+  self.listeners.remove(id)
   had
 }
 
@@ -541,6 +559,7 @@ pub fn TrayHost::destroy(self : TrayHost, id : String) -> Bool {
 pub fn TrayHost::destroy_all(self : TrayHost) -> Unit {
   self.driver.destroy_all()
   self.trays.clear()
+  self.listeners.clear()
   self.pending_events.clear()
 }
 

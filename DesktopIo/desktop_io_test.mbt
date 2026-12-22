@@ -501,3 +501,26 @@ test "DialogHost::show_async validates and dispatches, PickedFile::from_bytes re
   assert_eq((pf.read_bytes)(0L, 16), Ok(b"hi"))
   assert_true((pf.write_bytes)(16L * 1024L * 1024L, b"overflow") is Err(_))
 }
+
+///|
+test "NotificationHost reports events of its own notifications under its own ids" {
+  let drv = @desktop_io.MemoryNotificationDriver::new()
+  let host = @desktop_io.NotificationHost::new(drv, prefix="s1:")
+  let seen : Array[@desktop_io.NotificationEvent] = []
+  let stop = host.on_event(ev => seen.push(ev))
+  host.show({
+    id: "a",
+    title: "Done",
+    body: "",
+    subtitle: None,
+    silent: true,
+    actions: [],
+  })
+  drv.simulate_event(Clicked(id="s2:a"))
+  drv.simulate_event(Failed(id="s1:a", reason="off"))
+  assert_true(seen is [Failed(id="a", reason="off")])
+  assert_eq(host.active_count(), 0)
+  stop()
+  drv.simulate_event(Clicked(id="s1:a"))
+  assert_eq(seen.length(), 1)
+}

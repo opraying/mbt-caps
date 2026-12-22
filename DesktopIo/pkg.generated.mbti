@@ -324,6 +324,7 @@ pub fn MemoryNotificationDriver::new() -> Self
 pub fn MemoryNotificationDriver::reset(Self) -> Unit
 pub fn MemoryNotificationDriver::show(Self, NotificationSpec) -> Unit raise DesktopIoError
 pub fn MemoryNotificationDriver::shown_history(Self) -> Array[NotificationSpec]
+pub fn MemoryNotificationDriver::simulate_event(Self, NotificationEvent) -> Unit
 pub impl NotificationDriver for MemoryNotificationDriver
 
 pub struct MemoryRecentDocsDriver {
@@ -409,7 +410,9 @@ pub(all) enum NotificationEvent {
   Clicked(id~ : String)
   Action(id~ : String, action_id~ : String)
   Closed(id~ : String, reason~ : String)
+  Failed(id~ : String, reason~ : String)
 }
+pub fn NotificationEvent::id(Self) -> String
 
 pub struct NotificationHost {
   // private fields
@@ -421,6 +424,7 @@ pub fn NotificationHost::close_all(Self) -> Unit
 pub fn NotificationHost::drain_events(Self) -> Array[NotificationEvent]
 pub fn[D : NotificationDriver] NotificationHost::new(D, prefix? : String) -> Self
 pub fn NotificationHost::new_dyn(&NotificationDriver, prefix? : String) -> Self
+pub fn NotificationHost::on_event(Self, (NotificationEvent) -> Unit) -> () -> Unit
 pub fn NotificationHost::push_event(Self, NotificationEvent) -> Unit
 pub fn NotificationHost::show(Self, NotificationSpec) -> Unit raise DesktopIoError
 
@@ -546,6 +550,7 @@ pub(open) trait NotificationDriver {
   fn show(Self, NotificationSpec) -> Unit raise DesktopIoError
   fn close(Self, String) -> Unit
   fn close_all(Self) -> Unit
+  fn on_event(Self, (NotificationEvent) -> Unit) -> () -> Unit = _
 }
 
 pub(open) trait RecentDocsDriver {

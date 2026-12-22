@@ -78,7 +78,7 @@ pub fn HotkeyHost::list_json(Self) -> String
 pub fn HotkeyHost::native_id(Self, String) -> String
 pub fn HotkeyHost::new(&HotkeyDriver) -> Self
 pub fn HotkeyHost::poll_events_json(Self) -> String
-pub fn HotkeyHost::register(Self, String, String) -> Result[String, String]
+pub fn HotkeyHost::register(Self, String, String, on_trigger? : () -> Unit) -> Result[String, String]
 pub fn HotkeyHost::session(&HotkeyDriver, prefix? : String) -> Self
 pub fn HotkeyHost::take_events(Self) -> Array[(String, String)]
 pub fn HotkeyHost::unregister(Self, String) -> Bool

@@ -424,6 +424,28 @@ pub(all) enum NotificationEvent {
   Clicked(id~ : String)
   Action(id~ : String, action_id~ : String)
   Closed(id~ : String, reason~ : String)
+  /// The system did not show it: the user turned notifications off, say.
+  Failed(id~ : String, reason~ : String)
+}
+
+///|
+pub fn NotificationEvent::id(self : NotificationEvent) -> String {
+  match self {
+    Clicked(id~) | Action(id~, ..) | Closed(id~, ..) | Failed(id~, ..) => id
+  }
+}
+
+///|
+fn NotificationEvent::with_id(
+  self : NotificationEvent,
+  id : String,
+) -> NotificationEvent {
+  match self {
+    Clicked(..) => Clicked(id~)
+    Action(action_id~, ..) => Action(id~, action_id~)
+    Closed(reason~, ..) => Closed(id~, reason~)
+    Failed(reason~, ..) => Failed(id~, reason~)
+  }
 }
 
 ///|
@@ -459,6 +481,14 @@ pub(open) trait NotificationDriver {
   fn show(Self, NotificationSpec) -> Unit raise DesktopIoError
   fn close(Self, String) -> Unit
   fn close_all(Self) -> Unit
+  /// Call the handler, on the main thread, with what happens to notifications.
+  /// Returns what stops that. The default is for platforms that report nothing.
+  fn on_event(Self, (NotificationEvent) -> Unit) -> () -> Unit = _
+}
+
+///|
+impl NotificationDriver with fn on_event(_self, _handler) {
+  () => ()
 }
 
 ///|
@@ -499,11 +529,23 @@ pub impl NotificationDriver for NoopNotificationDriver with fn close_all(_self) 
 pub struct MemoryNotificationDriver {
   priv active : Map[String, NotificationSpec]
   priv shown : Array[NotificationSpec]
+  priv listeners : Array[(NotificationEvent) -> Unit]
+}
+
+///|
+/// Report `ev` as the system would.
+pub fn MemoryNotificationDriver::simulate_event(
+  self : MemoryNotificationDriver,
+  ev : NotificationEvent,
+) -> Unit {
+  for call in self.listeners.copy() {
+    call(ev)
+  }
 }
 
 ///|
 pub fn MemoryNotificationDriver::new() -> MemoryNotificationDriver {
-  { active: Map([]), shown: [], }
+  { active: Map([]), shown: [], listeners: [], }
 }
 
 ///|
@@ -544,6 +586,15 @@ pub impl NotificationDriver for MemoryNotificationDriver with fn show(
 ) {
   self.active.set(spec.id, spec)
   self.shown.push(spec)
+}
+
+///|
+pub impl NotificationDriver for MemoryNotificationDriver with fn on_event(
+  self,
+  handler,
+) {
+  self.listeners.push(handler)
+  () => self.listeners.retain(fn(h) { !physical_equal(h, handler) })
 }
 
 ///|
@@ -628,6 +679,24 @@ pub fn NotificationHost::push_event(
     _ => ()
   }
   self.events.push(ev)
+}
+
+///|
+/// Call `handler` with what happens to this host's notifications, under the
+/// ids it gave them. Returns what stops that.
+pub fn NotificationHost::on_event(
+  self : NotificationHost,
+  handler : (NotificationEvent) -> Unit,
+) -> () -> Unit {
+  self.driver.on_event(fn(ev) {
+    let id = ev.id()
+    guard id.has_prefix(self.prefix) else { return }
+    let own = id.unsafe_substring(start=self.prefix.length(), end=id.length())
+    if !(ev is Action(..)) {
+      self.active_map.remove(own)
+    }
+    handler(ev.with_id(own))
+  })
 }
 
 ///|
@@ -1111,6 +1180,11 @@ pub fn encode_notification_event(ev : NotificationEvent) -> Json {
       obj.set("id", Json::string(id))
       obj.set("reason", Json::string(reason))
     }
+    NotificationEvent::Failed(id~, reason~) => {
+      obj.set("type", Json::string("failed"))
+      obj.set("id", Json::string(id))
+      obj.set("reason", Json::string(reason))
+    }
   }
   Json::object(obj)
 }
@@ -1140,6 +1214,11 @@ pub fn decode_notification_event(
       NotificationEvent::Closed(
         id~,
         reason=dio_opt_str_default(m, "reason", "dismissed"),
+      )
+    "failed" =>
+      NotificationEvent::Failed(
+        id~,
+        reason=dio_opt_str_default(m, "reason", ""),
       )
     other =>
       raise DesktopIoError::InvalidJson(

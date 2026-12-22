@@ -155,13 +155,21 @@ pub fn close_secondary_window(id : String) -> Bool {
 }
 
 ///|
+/// Call `handler` with the id of a secondary window the user closed. Returns
+/// what stops that.
+pub fn on_secondary_window_closed(handler : (String) -> Unit) -> () -> Unit {
+  active_caps.val.bundle.window_manager.on_window_closed(handler)
+}
+
+///|
 pub fn tray_create(
   id : String,
   title~ : String = "",
   tooltip~ : String = "",
   icon_name~ : String? = None,
+  on_event? : (@caps_tray.TrayEvent) -> Unit,
 ) -> Result[Unit, String] {
-  active_caps.val.tray_host.create(id, title~, tooltip~, icon_name~)
+  active_caps.val.tray_host.create(id, title~, tooltip~, icon_name~, on_event?)
 }
 
 ///|
@@ -178,11 +186,14 @@ pub fn tray_destroy(id : String) -> Bool {
 }
 
 ///|
+/// Register a system-wide shortcut; `on_trigger` runs on each press, whichever
+/// app is in front.
 pub fn hotkey_register(
   id : String,
   accelerator : String,
+  on_trigger? : () -> Unit,
 ) -> Result[String, String] {
-  active_caps.val.hk_host.register(id, accelerator)
+  active_caps.val.hk_host.register(id, accelerator, on_trigger?)
 }
 
 ///|
@@ -297,6 +308,15 @@ pub fn notification_show(
 }
 
 ///|
+/// Call `handler` when a notification is clicked, one of its actions chosen, it
+/// is dismissed, or the system refused to show it. Returns what stops that.
+pub fn notification_on_event(
+  handler : (@caps_desktop_io.NotificationEvent) -> Unit,
+) -> () -> Unit {
+  active_caps.val.notif_host.on_event(handler)
+}
+
+///|
 pub fn notification_close(id : String) -> Unit {
   active_caps.val.notif_host.close(id)
 }
@@ -347,8 +367,15 @@ pub fn window_menu_set(
 }
 
 ///|
+/// Call `on_url` with every link the app is opened with. Returns an id for
+/// `deeplink_off_open`.
 pub fn deeplink_on_open(on_url : (String) -> Unit) -> Int32 {
   active_caps.val.bundle.app_links.on_open(on_url)
+}
+
+///|
+pub fn deeplink_off_open(id : Int32) -> Bool {
+  active_caps.val.bundle.app_links.off_open(id)
 }
 
 ///|

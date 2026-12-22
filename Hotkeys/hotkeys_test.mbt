@@ -164,3 +164,18 @@ test "HotkeyHost register, trigger, poll, noop fallback, and HMR unregister_all"
   assert_eq(drv.registered_count(), 0)
   assert_eq(host.list().length(), 0)
 }
+
+///|
+test "HotkeyHost calls the handler given for a hotkey instead of queueing" {
+  let drv = @hotkeys.MemoryHotkeyDriver::new()
+  let host = @hotkeys.HotkeyHost::new(drv)
+  let presses = Ref(0)
+  assert_true(
+    host.register("quick", "Alt+Space", on_trigger=() => presses.val += 1)
+    is Ok(_),
+  )
+  assert_true(drv.simulate_trigger("quick"))
+  assert_true(drv.simulate_trigger("quick"))
+  assert_eq(presses.val, 2)
+  assert_false(host.has_pending_events())
+}

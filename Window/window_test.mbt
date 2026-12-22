@@ -221,3 +221,27 @@ test "WindowSession isolates secondary windows and close_all_secondary per sessi
   drv.close_all_secondary()
   assert_eq(mgr.list_windows(), [])
 }
+
+///|
+test "a window the user closed is forgotten and reported once, to its session" {
+  let mgr = @window.MemoryWindowManager::single_display(800.0, 600.0, 2.0)
+  let session = @window.WindowSession::new(mgr)
+  let closed : Array[String] = []
+  let stop = @window.WindowManagerDriver::on_window_closed(session, id => {
+    closed.push(id)
+  })
+  assert_true(
+    session.open_window(@window.SecondaryWindowSpec::new("a")) is Ok(_),
+  )
+  assert_true(
+    session.open_window(@window.SecondaryWindowSpec::new("b")) is Ok(_),
+  )
+  assert_true(session.close_window("b"))
+  assert_true(mgr.simulate_user_close("a"))
+  assert_eq(closed, ["a"])
+  // The id is free again.
+  assert_true(
+    session.open_window(@window.SecondaryWindowSpec::new("a")) is Ok(_),
+  )
+  stop()
+}

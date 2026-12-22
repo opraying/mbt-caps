@@ -265,3 +265,16 @@ pub impl WindowManagerDriver for WindowSession with fn request_quit(
 ) {
   self.driver.request_quit(reason)
 }
+
+///|
+pub impl WindowManagerDriver for WindowSession with fn on_window_closed(
+  self,
+  handler,
+) {
+  self.driver.on_window_closed(fn(id) {
+    if self.owned_ids.contains(id) {
+      self.owned_ids.remove(id)
+      handler(id)
+    }
+  })
+}

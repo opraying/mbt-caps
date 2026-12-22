@@ -81,7 +81,7 @@ pub fn TrayEvent::to_repr(Self) -> @debug.Repr
 pub struct TrayHost {
   // private fields
 }
-pub fn TrayHost::create(Self, String, title? : String, tooltip? : String, icon_name? : String?) -> Result[Unit, String]
+pub fn TrayHost::create(Self, String, title? : String, tooltip? : String, icon_name? : String?, on_event? : (TrayEvent) -> Unit) -> Result[Unit, String]
 pub fn TrayHost::destroy(Self, String) -> Bool
 pub fn TrayHost::destroy_all(Self) -> Unit
 pub fn TrayHost::get_spec(Self, String) -> TraySpec?

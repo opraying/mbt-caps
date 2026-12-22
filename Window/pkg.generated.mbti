@@ -168,6 +168,7 @@ pub fn MemoryWindowManager::set_taskbar_progress(Self, Int32, Double?) -> Bool
 pub fn MemoryWindowManager::set_window_bounds(Self, String, Double, Double, Double, Double) -> Bool
 pub fn MemoryWindowManager::set_window_title(Self, String, String) -> Bool
 pub fn MemoryWindowManager::show_window(Self, String) -> Bool
+pub fn MemoryWindowManager::simulate_user_close(Self, String) -> Bool
 pub fn MemoryWindowManager::single_display(Double, Double, Double, allow_secondary? : Bool) -> Self
 pub fn MemoryWindowManager::taskbar_progress(Self, Int32) -> Double?
 pub impl WindowManagerDriver for MemoryWindowManager
@@ -437,6 +438,7 @@ pub(open) trait WindowManagerDriver {
   fn set_hit_test_mode(Self, String, HitTestMode) -> Bool = _
   fn set_quit_interceptor(Self, ((QuitReason) -> QuitDecision)?) -> Bool = _
   fn request_quit(Self, QuitReason) -> QuitDecision = _
+  fn on_window_closed(Self, (String) -> Unit) -> () -> Unit = _
 }
 
 pub(open) trait WindowV2Driver {

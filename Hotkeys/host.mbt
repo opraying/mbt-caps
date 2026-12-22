@@ -178,10 +178,13 @@ pub fn HotkeyHost::is_supported(self : HotkeyHost) -> Bool {
 }
 
 ///|
+/// Register `raw_accel` under `id`. With `on_trigger` each press calls it, on
+/// the main thread; without it presses wait in the queue for `take_events`.
 pub fn HotkeyHost::register(
   self : HotkeyHost,
   id : String,
   raw_accel : String,
+  on_trigger? : () -> Unit,
 ) -> Result[String, String] {
   let clean_id = trim_ascii(id)
   if clean_id == "" {
@@ -199,7 +202,10 @@ pub fn HotkeyHost::register(
   let events = self.pending_events
   match
     self.driver.register(native_id, accel, fn() {
-      events.push((clean_id, canonical))
+      match on_trigger {
+        Some(call) => call()
+        None => events.push((clean_id, canonical))
+      }
     }) {
     Ok(_) => {
       self.active.set(clean_id, canonical)

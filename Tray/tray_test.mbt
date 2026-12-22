@@ -161,3 +161,27 @@ test "tray events, status wire codec, and TrayHost lifecycle with auto-toggle + 
   assert_eq(drv.active_count(), 0)
   assert_eq(host.list_ids().length(), 0)
 }
+
+///|
+test "TrayHost calls the handler of a tray, with the new checked state" {
+  let drv = @tray.MemoryTrayDriver::new()
+  let host = @tray.TrayHost::new(drv)
+  let seen : Array[@tray.TrayEvent] = []
+  assert_eq(host.create("main", on_event=ev => seen.push(ev)), Ok(()))
+  assert_eq(
+    host.set_menu("main", [
+      @tray.TrayMenuItem::checkbox("sync", "Sync", checked=false),
+    ]),
+    Ok(()),
+  )
+  assert_true(drv.simulate_item_click("main", "sync"))
+  assert_true(drv.simulate_item_click("main", "sync"))
+  assert_true(
+    seen
+    is [
+      Click(item_id="sync", checked=Some(true)),
+      Click(item_id="sync", checked=Some(false)),
+    ],
+  )
+  assert_false(host.has_pending_events())
+}

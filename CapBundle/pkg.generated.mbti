@@ -93,6 +93,8 @@ pub fn crypto_session() -> @Crypto.CryptoSession
 
 pub fn db_open(String, options? : @Db.OpenOptions) -> Result[&@Db.SqliteConn, String]
 
+pub fn deeplink_off_open(Int32) -> Bool
+
 pub fn deeplink_on_open((String) -> Unit) -> Int32
 
 pub fn dialog_message_box(@DesktopIo.MessageBoxSpec) -> Result[Int32?, String]
@@ -113,7 +115,7 @@ pub fn env_var(String) -> String?
 
 pub fn has_pending_cap_tasks() -> Bool
 
-pub fn hotkey_register(String, String) -> Result[String, String]
+pub fn hotkey_register(String, String, on_trigger? : () -> Unit) -> Result[String, String]
 
 pub fn hotkey_unregister(String) -> Bool
 
@@ -131,7 +133,11 @@ pub fn notification_close(String) -> Unit
 
 pub fn notification_close_all() -> Unit
 
+pub fn notification_on_event((@DesktopIo.NotificationEvent) -> Unit) -> () -> Unit
+
 pub fn notification_show(@DesktopIo.NotificationSpec) -> Result[Unit, String]
+
+pub fn on_secondary_window_closed((String) -> Unit) -> () -> Unit
 
 pub fn open_secondary_window(@Window.SecondaryWindowSpec) -> Result[String, String]
 
@@ -163,7 +169,7 @@ pub fn settle_cap_net_poll(String?, (Int32) -> Bytes?, Map[Int32, (Result[(Int32
 
 pub fn sys_info() -> @CapSession.AppSysInfo
 
-pub fn tray_create(String, title? : String, tooltip? : String, icon_name? : String?) -> Result[Unit, String]
+pub fn tray_create(String, title? : String, tooltip? : String, icon_name? : String?, on_event? : (@Tray.TrayEvent) -> Unit) -> Result[Unit, String]
 
 pub fn tray_destroy(String) -> Bool
 

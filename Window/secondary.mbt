@@ -214,6 +214,15 @@ pub(open) trait WindowManagerDriver {
   fn set_hit_test_mode(Self, String, HitTestMode) -> Bool = _
   fn set_quit_interceptor(Self, ((QuitReason) -> QuitDecision)?) -> Bool = _
   fn request_quit(Self, QuitReason) -> QuitDecision = _
+  /// Call the handler with the id of a window the user closed; windows closed
+  /// through this driver are not reported. Returns what stops that. The default
+  /// is for platforms that report nothing.
+  fn on_window_closed(Self, (String) -> Unit) -> () -> Unit = _
+}
+
+///|
+impl WindowManagerDriver with fn on_window_closed(_self, _handler) {
+  () => ()
 }
 
 ///|
@@ -258,6 +267,7 @@ pub struct MemoryWindowManager {
   priv panel_specs : Map[String, PanelSpec]
   priv hit_test_modes : Map[String, HitTestMode]
   priv mut quit_interceptor : ((QuitReason) -> QuitDecision)?
+  priv close_listeners : Array[(String) -> Unit]
 }
 
 ///|
@@ -277,7 +287,22 @@ pub fn MemoryWindowManager::new(
     panel_specs: Map([]),
     hit_test_modes: Map([]),
     quit_interceptor: None,
+    close_listeners: [],
   }
+}
+
+///|
+/// Close `id` as its close button would.
+pub fn MemoryWindowManager::simulate_user_close(
+  self : MemoryWindowManager,
+  id : String,
+) -> Bool {
+  guard self.windows.contains(id) else { return false }
+  self.windows.remove(id)
+  for call in self.close_listeners.copy() {
+    call(id)
+  }
+  true
 }
 
 ///|
@@ -368,6 +393,15 @@ pub impl WindowManagerDriver for MemoryWindowManager with fn open_window(
   }
   self.windows.set(eff_id, { ..spec, id: eff_id, })
   Ok(eff_id)
+}
+
+///|
+pub impl WindowManagerDriver for MemoryWindowManager with fn on_window_closed(
+  self,
+  handler,
+) {
+  self.close_listeners.push(handler)
+  () => self.close_listeners.retain(fn(h) { !physical_equal(h, handler) })
 }
 
 ///|
