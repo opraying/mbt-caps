@@ -27,6 +27,15 @@ pub fn MemoryProcessHandle::stdin_writes(Self) -> Array[Bytes]
 pub fn MemoryProcessHandle::was_killed(Self) -> Bool
 pub impl ProcessHandle for MemoryProcessHandle
 
+pub struct PosixProcessDriver(Unit)
+pub fn PosixProcessDriver::new() -> Self
+pub impl ProcessDriver for PosixProcessDriver
+
+pub struct PosixProcessHandle {
+  // private fields
+}
+pub impl ProcessHandle for PosixProcessHandle
+
 pub struct ProcessHost {
   // private fields
 }
@@ -49,6 +58,8 @@ pub(all) struct ProcessOutput {
   stderr : Bytes
   truncated : Bool
 }
+pub fn ProcessOutput::error_text(Self) -> String
+pub fn ProcessOutput::text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ProcessSpec {
@@ -76,6 +87,7 @@ pub(open) trait ProcessHandle {
   fn pid(Self) -> Int32
   fn isolation(Self) -> ProcessIsolation
   fn write_stdin(Self, Bytes) -> Result[Int32, String]
+  fn close_stdin(Self) -> Unit = _
   fn read_stdout(Self, Int32) -> Bytes
   fn read_stderr(Self, Int32) -> Bytes
   fn try_wait(Self) -> Int32?

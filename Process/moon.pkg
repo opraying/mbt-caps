@@ -1,5 +1,13 @@
 import {
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
   "opraying/caps/Process" @process,
 } for "test"
 
 supported_targets = "native+js"
+
+options(
+  "native-stub": [ "posix_process.c" ],
+)

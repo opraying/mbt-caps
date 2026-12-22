@@ -67,14 +67,34 @@ pub(all) struct ProcessOutput {
 }
 
 ///|
+/// What the program wrote, as text.
+pub fn ProcessOutput::text(self : ProcessOutput) -> String {
+  @utf8.decode_lossy(self.stdout)
+}
+
+///|
+/// What the program wrote to its error stream, as text.
+pub fn ProcessOutput::error_text(self : ProcessOutput) -> String {
+  @utf8.decode_lossy(self.stderr)
+}
+
+///|
 pub(open) trait ProcessHandle {
   fn pid(Self) -> Int32
   fn isolation(Self) -> ProcessIsolation
+  /// How many of the bytes the program could take for now.
   fn write_stdin(Self, Bytes) -> Result[Int32, String]
+  /// Nothing more to write: a program that reads to the end goes on.
+  fn close_stdin(Self) -> Unit = _
   fn read_stdout(Self, Int32) -> Bytes
   fn read_stderr(Self, Int32) -> Bytes
   fn try_wait(Self) -> Int32?
   fn kill_tree(Self) -> Bool
+}
+
+///|
+impl ProcessHandle with fn close_stdin(_self) {
+  ()
 }
 
 ///|
