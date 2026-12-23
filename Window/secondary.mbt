@@ -218,6 +218,14 @@ pub(open) trait WindowManagerDriver {
   /// through this driver are not reported. Returns what stops that. The default
   /// is for platforms that report nothing.
   fn on_window_closed(Self, (String) -> Unit) -> () -> Unit = _
+  /// Put the app in front of the others, its main window on top, also out of
+  /// the Dock. False where the system does not let an app do that.
+  fn activate_app(Self) -> Bool = _
+}
+
+///|
+impl WindowManagerDriver with fn activate_app(_self) {
+  false
 }
 
 ///|
@@ -526,6 +534,11 @@ pub impl WindowManagerDriver for MemoryWindowManager with fn set_click_through(
 }
 
 ///|
+pub impl WindowManagerDriver for MemoryWindowManager with fn activate_app(_self) {
+  true
+}
+
+///|
 pub impl WindowManagerDriver for MemoryWindowManager with fn set_app_badge(
   self,
   label,
@@ -571,6 +584,7 @@ pub extend MemoryWindowManager with WindowManagerDriver::{
   set_content_protection,
   set_click_through,
   set_app_badge,
+  activate_app,
   set_taskbar_progress,
   configure_panel,
   set_hit_test_mode,

@@ -141,6 +141,7 @@ pub(all) enum HitTestMode {
 pub struct MemoryWindowManager {
   // private fields
 }
+pub fn MemoryWindowManager::activate_app(Self) -> Bool
 pub fn MemoryWindowManager::app_badge(Self) -> String
 pub fn MemoryWindowManager::close_all_secondary(Self) -> Unit
 pub fn MemoryWindowManager::close_window(Self, String) -> Bool
@@ -439,6 +440,7 @@ pub(open) trait WindowManagerDriver {
   fn set_quit_interceptor(Self, ((QuitReason) -> QuitDecision)?) -> Bool = _
   fn request_quit(Self, QuitReason) -> QuitDecision = _
   fn on_window_closed(Self, (String) -> Unit) -> () -> Unit = _
+  fn activate_app(Self) -> Bool = _
 }
 
 pub(open) trait WindowV2Driver {

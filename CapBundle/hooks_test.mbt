@@ -6,6 +6,7 @@ test "CapBundle multi-window, tray, and hotkeys capability wrappers" {
   assert_eq(@bundle.open_secondary_window(spec), Ok("app-sec"))
   assert_true(@bundle.close_secondary_window("app-sec"))
   assert_true(@bundle.tray_create("t0") is Err(_))
+  assert_true(@bundle.tray_set_title("t0", "Later") is Err(_))
   assert_true(@bundle.hotkey_register("h0", "CmdOrCtrl+K") is Err(_))
 }
 

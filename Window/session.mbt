@@ -216,6 +216,11 @@ pub impl WindowManagerDriver for WindowSession with fn set_click_through(
 }
 
 ///|
+pub impl WindowManagerDriver for WindowSession with fn activate_app(self) {
+  self.driver.activate_app()
+}
+
+///|
 pub impl WindowManagerDriver for WindowSession with fn set_app_badge(
   self,
   label,

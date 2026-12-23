@@ -156,6 +156,13 @@ pub fn focus_secondary_window(id : String) -> Bool {
 }
 
 ///|
+/// Put the app in front of the others with its main window on top, as after a
+/// choice in the menu of its tray item. False where the system has no such way.
+pub fn activate_app() -> Bool {
+  active_caps.val.bundle.window_manager.activate_app()
+}
+
+///|
 pub fn close_secondary_window(id : String) -> Bool {
   active_caps.val.bundle.window_manager.close_window(id)
 }
@@ -176,6 +183,12 @@ pub fn tray_create(
   on_event? : (@caps_tray.TrayEvent) -> Unit,
 ) -> Result[Unit, String] {
   active_caps.val.tray_host.create(id, title~, tooltip~, icon_name~, on_event?)
+}
+
+///|
+/// Change the text of a tray item that is there; its menu stays.
+pub fn tray_set_title(id : String, title : String) -> Result[Unit, String] {
+  active_caps.val.tray_host.set_title(id, title)
 }
 
 ///|

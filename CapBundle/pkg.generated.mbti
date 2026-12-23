@@ -57,6 +57,8 @@ import {
 }
 
 // Values
+pub fn activate_app() -> Bool
+
 pub fn active_cap_bundle() -> NativeCapBundle
 
 pub fn audio_create_context(sample_rate? : Double, channels? : Int32) -> Int32
@@ -178,6 +180,8 @@ pub fn tray_create(String, title? : String, tooltip? : String, icon_name? : Stri
 pub fn tray_destroy(String) -> Bool
 
 pub fn tray_set_menu(String, Array[@Tray.TrayMenuItem]) -> Result[Unit, String]
+
+pub fn tray_set_title(String, String) -> Result[Unit, String]
 
 pub fn utc_offset_ms(Double) -> Double
 

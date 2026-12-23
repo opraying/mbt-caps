@@ -179,6 +179,7 @@ test "WindowManagerDriver desktop polish methods and defaults" {
   assert_eq(mgr.set_app_badge("9+"), true)
   assert_eq(mgr.app_badge(), "9+")
   assert_eq(mgr.set_app_badge(""), true)
+  assert_true(mgr.activate_app())
   assert_eq(mgr.app_badge(), "")
 
   assert_eq(mgr.set_taskbar_progress(1, Some(0.65)), true)
@@ -196,6 +197,7 @@ test "WindowManagerDriver desktop polish methods and defaults" {
   assert_eq(minimal.set_content_protection(1, true), false)
   assert_eq(minimal.set_click_through(1, true), false)
   assert_eq(minimal.set_app_badge("3"), false)
+  assert_false(minimal.activate_app())
   assert_eq(minimal.set_taskbar_progress(1, Some(0.5)), false)
 }
 
