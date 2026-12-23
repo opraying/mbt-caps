@@ -115,6 +115,8 @@ pub fn encode_net_meta_json(String, String, Array[(String, String)]) -> String
 
 pub fn env_var(String) -> String?
 
+pub fn focus_secondary_window(String) -> Bool
+
 pub fn has_pending_cap_tasks() -> Bool
 
 pub fn hotkey_register(String, String, on_trigger? : () -> Unit) -> Result[String, String]
@@ -177,6 +179,8 @@ pub fn tray_destroy(String) -> Bool
 
 pub fn tray_set_menu(String, Array[@Tray.TrayMenuItem]) -> Result[Unit, String]
 
+pub fn utc_offset_ms(Double) -> Double
+
 pub fn window_menu_set(String, @Menu.MenuSpec, on_click? : (String) -> Unit) -> Result[Unit, String]
 
 // Errors
@@ -201,8 +205,9 @@ pub(all) struct CoreCapHooks {
   sandbox_backend : (String) -> @Fs.FsBackend
   wake_fn : () -> Unit
   kv_quota_bytes : @ref.Ref[Int32?]
+  utc_offset_ms : (Double) -> Double
 }
-pub fn CoreCapHooks::from_drivers(kv~ : &@CapSession.KvStorageDriver, secrets~ : &@CapSession.SecretStoreDriver, net_io~ : &@CapSession.NetIoDriver, file_panel? : &@CapSession.FilePanelDriver, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> @CapSession.AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit, kv_quota_bytes? : @ref.Ref[Int32?]) -> Self
+pub fn CoreCapHooks::from_drivers(kv~ : &@CapSession.KvStorageDriver, secrets~ : &@CapSession.SecretStoreDriver, net_io~ : &@CapSession.NetIoDriver, file_panel? : &@CapSession.FilePanelDriver, clipboard~ : &@Clipboard.ClipboardDriver, sys_info~ : () -> @CapSession.AppSysInfo, dirty_ref? : @ref.Ref[Bool], wake_fn? : () -> Unit, kv_quota_bytes? : @ref.Ref[Int32?], utc_offset_ms? : (Double) -> Double) -> Self
 pub fn CoreCapHooks::memory(platform? : String, arch? : String, hostname? : String, locale? : String, os_version? : String, cpu_count? : Int32) -> Self
 
 pub(all) struct NativeCapBundle {

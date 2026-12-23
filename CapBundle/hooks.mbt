@@ -150,6 +150,12 @@ pub fn open_secondary_window(
 }
 
 ///|
+/// Bring a further window to the front and give it the keyboard.
+pub fn focus_secondary_window(id : String) -> Bool {
+  active_caps.val.bundle.window_manager.focus_window(id)
+}
+
+///|
 pub fn close_secondary_window(id : String) -> Bool {
   active_caps.val.bundle.window_manager.close_window(id)
 }
@@ -346,6 +352,14 @@ pub fn pty_open(
   spec : @caps_terminal.PtySpawnSpec,
 ) -> Result[&@caps_terminal.PtyHandle, String] {
   active_caps.val.bundle.pty.spawn(spec)
+}
+
+///|
+/// How far the clock on the wall is ahead of UTC at `at_ms` (epoch
+/// milliseconds), in milliseconds; summer time is taken into account. 0 where
+/// the platform does not say.
+pub fn utc_offset_ms(at_ms : Double) -> Double {
+  (active_caps.val.bundle.core.utc_offset_ms)(at_ms)
 }
 
 ///|

@@ -23,6 +23,7 @@ pub fn CoreCapHooks::from_drivers(
   dirty_ref~ : Ref[Bool] = { val: false, },
   wake_fn~ : () -> Unit = fn() { () },
   kv_quota_bytes~ : Ref[Int32?] = { val: None, },
+  utc_offset_ms~ : (Double) -> Double = fn(_) { 0.0 },
 ) -> CoreCapHooks {
   let pending_net : Map[Int32, (Result[(Int32, Bytes), String]) -> Unit] = Map([])
   let pending_file_cb : Ref[((String?) -> Unit)?] = { val: None, }
@@ -132,6 +133,7 @@ pub fn CoreCapHooks::from_drivers(
     },
     wake_fn,
     kv_quota_bytes,
+    utc_offset_ms,
   }
 }
 

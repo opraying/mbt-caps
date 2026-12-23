@@ -60,3 +60,20 @@ test "CapBundle Crypto, Dialog, Notifications, and DnD portable wrappers" {
   @bundle.notification_close_all()
   assert_eq(@bundle.dnd_drain_events(), [])
 }
+
+///|
+test "the time zone comes from the bundle, UTC without one" {
+  @bundle.reset_cap_bundle()
+  assert_eq(@bundle.utc_offset_ms(0.0), 0.0)
+  let mem = @bundle.NativeCapBundle::memory()
+  @bundle.set_cap_bundle({
+    ..mem,
+    core: {
+      ..mem.core,
+      utc_offset_ms: fn(at) { if at < 100.0 { 1.0 } else { 2.0 } },
+    },
+  })
+  assert_eq(@bundle.utc_offset_ms(0.0), 1.0)
+  assert_eq(@bundle.utc_offset_ms(100.0), 2.0)
+  @bundle.reset_cap_bundle()
+}

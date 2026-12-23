@@ -36,6 +36,9 @@ pub(all) struct CoreCapHooks {
   sandbox_backend : (String) -> @sandbox.FsBackend
   wake_fn : () -> Unit
   kv_quota_bytes : Ref[Int32?]
+  /// How far the clock on the wall is ahead of UTC at a moment (epoch
+  /// milliseconds), in milliseconds.
+  utc_offset_ms : (Double) -> Double
 }
 
 ///|
@@ -97,6 +100,7 @@ pub fn CoreCapHooks::memory(
     },
     wake_fn: fn() { () },
     kv_quota_bytes,
+    utc_offset_ms: fn(_) { 0.0 },
   }
 }
 
