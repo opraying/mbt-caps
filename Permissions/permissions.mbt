@@ -214,6 +214,10 @@ pub fn PermissionFlow::ensure_or_guide(
     self.driver.hide_guide_panel()
     return Granted
   }
+  if next == NotDetermined {
+    // The system is asking the user right now.
+    return next
+  }
   ignore(self.driver.open_system_settings(kind))
   ignore(
     self.driver.show_guide_panel({

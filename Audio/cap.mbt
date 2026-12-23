@@ -80,6 +80,11 @@ fn AudioCapHost::open_input_stream(
     if st == @permissions.NotDetermined {
       st = pd.request_permission(@permissions.Microphone)
     }
+    if st == @permissions.NotDetermined {
+      return Err(
+        "NotAllowedError: the user is being asked for the microphone, open it again when they have answered",
+      )
+    }
     if st != @permissions.Granted {
       return Err("NotAllowedError: Microphone permission denied")
     }

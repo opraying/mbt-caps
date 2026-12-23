@@ -1631,6 +1631,24 @@ fn NativeCapBundle::dispatch_speech_op(
             interim_results~,
             on_device_only~,
           )
+          h.stop_stt()
+          // Who was asked for permission may say no after this returned.
+          let stop : Ref[() -> Unit] = Ref(() => ())
+          stop.val = h.on_event(fn(ev) {
+            guard ev is ListeningEnded(error~) else { return }
+            (stop.val)()
+            push_service_stream_event(
+              state,
+              "speech",
+              Json::object({
+                "type": Json::string("ended"),
+                "error": match error {
+                  Some(why) => Json::string(why)
+                  None => Json::null()
+                },
+              }),
+            )
+          })
           match
             h.start_stt(opts, fn(t) {
               push_service_stream_event(
@@ -1645,7 +1663,10 @@ fn NativeCapBundle::dispatch_speech_op(
               )
             }) {
             Ok(_) => service_ok_json([])
-            Err(e) => service_err_json(e)
+            Err(e) => {
+              (stop.val)()
+              service_err_json(e)
+            }
           }
         }
       }

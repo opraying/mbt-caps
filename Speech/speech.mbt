@@ -57,7 +57,9 @@ pub(all) struct TtsSpeakSpec {
 }
 
 ///|
-/// Creates a `TtsSpeakSpec` with default rate/pitch/volume (`1.0`).
+/// Creates a `TtsSpeakSpec` with default rate/pitch/volume (`1.0`). `rate` is
+/// relative to the usual pace of the voice, as in the Web Speech API: 2.0 is
+/// faster, 0.5 slower.
 pub fn TtsSpeakSpec::new(
   text : String,
   locale~ : String = "en-US",
@@ -67,6 +69,20 @@ pub fn TtsSpeakSpec::new(
   volume~ : Double = 1.0,
 ) -> TtsSpeakSpec {
   { text, locale, voice_id, rate, pitch, volume, }
+}
+
+///|
+/// What becomes of speaking and listening after the call that began it.
+#derive(Eq, Debug)
+pub(all) enum SpeechEvent {
+  /// Everything given to `speak` was read, or `stop_speaking` cut it off.
+  SpeakingEnded
+  /// The microphone is open: the user has allowed it, if they had to be asked.
+  ListeningStarted
+  /// No transcripts come any more; after `stop_stt` the last one, with all that
+  /// was said, comes before this. `error` says why when it was not
+  /// `stop_stt`: no permission, no microphone.
+  ListeningEnded(error~ : String?)
 }
 
 ///|
@@ -82,6 +98,14 @@ pub(open) trait SpeechDriver {
   fn voices(Self) -> Array[TtsVoice]
   fn speak(Self, TtsSpeakSpec) -> Result[Unit, String]
   fn stop_speaking(Self) -> Unit
+  /// Call the handler with each `SpeechEvent`. Returns what stops that. The
+  /// default is for platforms that report nothing.
+  fn on_event(Self, (SpeechEvent) -> Unit) -> () -> Unit = _
+}
+
+///|
+impl SpeechDriver with fn on_event(_self, _handler) {
+  () => ()
 }
 
 ///|
@@ -103,6 +127,7 @@ pub struct MemorySpeechDriver {
   priv mut tts_speaking : Bool
   priv available_voices : Array[TtsVoice]
   priv spoken : Array[TtsSpeakSpec]
+  priv listeners : Array[(SpeechEvent) -> Unit]
 }
 
 ///|
@@ -121,7 +146,34 @@ pub fn MemorySpeechDriver::new(
     tts_speaking: false,
     available_voices: voices.copy(),
     spoken: [],
+    listeners: [],
   }
+}
+
+///|
+/// Report `ev` as the system would.
+pub fn MemorySpeechDriver::simulate_event(
+  self : MemorySpeechDriver,
+  ev : SpeechEvent,
+) -> Unit {
+  match ev {
+    SpeakingEnded => self.tts_speaking = false
+    ListeningStarted => ()
+    ListeningEnded(..) => {
+      self.stt_listening = false
+      self.stt_options = None
+      self.stt_listener = None
+    }
+  }
+  for call in self.listeners.copy() {
+    call(ev)
+  }
+}
+
+///|
+pub impl SpeechDriver for MemorySpeechDriver with fn on_event(self, handler) {
+  self.listeners.push(handler)
+  () => self.listeners.retain(fn(h) { !physical_equal(h, handler) })
 }
 
 ///|
@@ -204,14 +256,15 @@ pub impl SpeechDriver for MemorySpeechDriver with fn start_stt(
   self.stt_listening = true
   self.stt_options = Some(options)
   self.stt_listener = Some(on_transcript)
+  self.simulate_event(ListeningStarted)
   Ok(())
 }
 
 ///|
 pub impl SpeechDriver for MemorySpeechDriver with fn stop_stt(self) {
-  self.stt_listening = false
-  self.stt_options = None
-  self.stt_listener = None
+  if self.stt_listening {
+    self.simulate_event(ListeningEnded(error=None))
+  }
 }
 
 ///|
@@ -258,7 +311,9 @@ pub impl SpeechDriver for MemorySpeechDriver with fn speak(self, spec) {
 
 ///|
 pub impl SpeechDriver for MemorySpeechDriver with fn stop_speaking(self) {
-  self.tts_speaking = false
+  if self.tts_speaking {
+    self.simulate_event(SpeakingEnded)
+  }
 }
 
 ///|
@@ -284,7 +339,9 @@ pub fn SpeechHost::is_stt_available(self : SpeechHost) -> Bool {
 }
 
 ///|
-/// Starts a speech recognition session and delivers transcripts to `on_transcript`.
+/// Starts a speech recognition session and delivers transcripts to
+/// `on_transcript`. Where the user has to be asked first this returns at once;
+/// `on_event` tells when it listens, or why it does not.
 pub fn SpeechHost::start_stt(
   self : SpeechHost,
   options : SttOptions,
@@ -340,4 +397,14 @@ pub fn SpeechHost::speak(
 /// Stops any active speech synthesis playback.
 pub fn SpeechHost::stop_speaking(self : SpeechHost) -> Unit {
   self.0.stop_speaking()
+}
+
+///|
+/// Call `handler` when speaking or listening begins or ends. Returns what stops
+/// that.
+pub fn SpeechHost::on_event(
+  self : SpeechHost,
+  handler : (SpeechEvent) -> Unit,
+) -> () -> Unit {
+  self.0.on_event(handler)
 }

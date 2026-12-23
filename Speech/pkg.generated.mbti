@@ -18,15 +18,24 @@ pub fn MemorySpeechDriver::add_voice(Self, TtsVoice) -> Unit
 pub fn MemorySpeechDriver::is_speaking(Self) -> Bool
 pub fn MemorySpeechDriver::is_stt_listening(Self) -> Bool
 pub fn MemorySpeechDriver::new(stt_available? : Bool, tts_available? : Bool, voices? : Array[TtsVoice]) -> Self
+pub fn MemorySpeechDriver::simulate_event(Self, SpeechEvent) -> Unit
 pub fn MemorySpeechDriver::simulate_transcript(Self, SttTranscript) -> Bool
 pub fn MemorySpeechDriver::spoken_utterances(Self) -> Array[TtsSpeakSpec]
 pub impl SpeechDriver for MemorySpeechDriver
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SpeechEvent {
+  SpeakingEnded
+  ListeningStarted
+  ListeningEnded(error~ : String?)
+}
 
 pub struct SpeechHost(&SpeechDriver)
 pub fn SpeechHost::is_stt_available(Self) -> Bool
 pub fn SpeechHost::is_tts_available(Self) -> Bool
 pub fn[D : SpeechDriver] SpeechHost::new(D) -> Self
 pub fn SpeechHost::new_dyn(&SpeechDriver) -> Self
+pub fn SpeechHost::on_event(Self, (SpeechEvent) -> Unit) -> () -> Unit
 pub fn SpeechHost::speak(Self, TtsSpeakSpec) -> Result[Unit, String]
 pub fn SpeechHost::start_stt(Self, SttOptions, (SttTranscript) -> Unit) -> Result[Unit, String]
 pub fn SpeechHost::stop_speaking(Self) -> Unit
@@ -78,4 +87,5 @@ pub(open) trait SpeechDriver {
   fn voices(Self) -> Array[TtsVoice]
   fn speak(Self, TtsSpeakSpec) -> Result[Unit, String]
   fn stop_speaking(Self) -> Unit
+  fn on_event(Self, (SpeechEvent) -> Unit) -> () -> Unit = _
 }

@@ -421,6 +421,9 @@ pub(all) struct NotificationSpec {
 ///|
 #derive(Eq, Debug)
 pub(all) enum NotificationEvent {
+  /// The system took it: the user allows them. It may still keep it from the
+  /// screen, during Focus for one.
+  Shown(id~ : String)
   Clicked(id~ : String)
   Action(id~ : String, action_id~ : String)
   Closed(id~ : String, reason~ : String)
@@ -431,7 +434,11 @@ pub(all) enum NotificationEvent {
 ///|
 pub fn NotificationEvent::id(self : NotificationEvent) -> String {
   match self {
-    Clicked(id~) | Action(id~, ..) | Closed(id~, ..) | Failed(id~, ..) => id
+    Shown(id~)
+    | Clicked(id~)
+    | Action(id~, ..)
+    | Closed(id~, ..)
+    | Failed(id~, ..) => id
   }
 }
 
@@ -441,6 +448,7 @@ fn NotificationEvent::with_id(
   id : String,
 ) -> NotificationEvent {
   match self {
+    Shown(..) => Shown(id~)
     Clicked(..) => Clicked(id~)
     Action(action_id~, ..) => Action(id~, action_id~)
     Closed(reason~, ..) => Closed(id~, reason~)
@@ -1166,6 +1174,10 @@ pub fn decode_dialog_result(
 pub fn encode_notification_event(ev : NotificationEvent) -> Json {
   let obj : Map[String, Json] = Map([])
   match ev {
+    NotificationEvent::Shown(id~) => {
+      obj.set("type", Json::string("shown"))
+      obj.set("id", Json::string(id))
+    }
     NotificationEvent::Clicked(id~) => {
       obj.set("type", Json::string("clicked"))
       obj.set("id", Json::string(id))

@@ -72,8 +72,23 @@ test "SpeechHost TTS voices, speak validation, and stop_speaking" {
   assert_true(drv.is_speaking())
   assert_eq(drv.spoken_utterances(), [spec])
 
+  let seen : Array[@speech.SpeechEvent] = []
+  let off = host.on_event(fn(ev) { seen.push(ev) })
   host.stop_speaking()
   assert_false(drv.is_speaking())
+  host.stop_speaking()
+  assert_eq(seen, [SpeakingEnded])
+  assert_true(host.start_stt(@speech.SttOptions::new(), fn(_) { () }) is Ok(_))
+  drv.simulate_event(ListeningEnded(error=Some("no microphone")))
+  assert_false(drv.is_stt_listening())
+  assert_eq(seen, [
+    SpeakingEnded,
+    ListeningStarted,
+    ListeningEnded(error=Some("no microphone")),
+  ])
+  off()
+  host.stop_stt()
+  assert_eq(seen.length(), 3)
 }
 
 ///|

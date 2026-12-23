@@ -143,6 +143,14 @@ pub(open) trait EyedropperProvider {
   fn is_supported(Self) -> Bool
   fn pick_color(Self) -> EyedropperResult
   fn cancel(Self) -> Unit
+  /// Like `pick_color` without waiting: the handler is called when the user has
+  /// chosen, however long that takes.
+  fn pick(Self, (EyedropperResult) -> Unit) -> Unit = _
+}
+
+///|
+impl EyedropperProvider with fn pick(self, on_done) {
+  on_done(self.pick_color())
 }
 
 ///|
@@ -298,6 +306,22 @@ pub fn EyedropperHost::pick_color(self : EyedropperHost) -> EyedropperResult {
     _ => ()
   }
   res
+}
+
+///|
+/// Let the user choose a colour; `on_done` gets it. The app goes on meanwhile.
+pub fn EyedropperHost::pick(
+  self : EyedropperHost,
+  on_done : (EyedropperResult) -> Unit,
+) -> Unit {
+  self.active = true
+  self.provider.pick(fn(res) {
+    self.active = false
+    if res is Picked(s) {
+      self.last_sample = Some(s)
+    }
+    on_done(res)
+  })
 }
 
 ///|

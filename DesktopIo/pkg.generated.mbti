@@ -217,6 +217,7 @@ pub fn EyedropperHost::is_supported(Self) -> Bool
 pub fn EyedropperHost::last_sample(Self) -> ScreenColorSample?
 pub fn[P : EyedropperProvider] EyedropperHost::new(P) -> Self
 pub fn EyedropperHost::new_dyn(&EyedropperProvider) -> Self
+pub fn EyedropperHost::pick(Self, (EyedropperResult) -> Unit) -> Unit
 pub fn EyedropperHost::pick_color(Self) -> EyedropperResult
 
 #derive(Eq, @debug.Debug)
@@ -407,6 +408,7 @@ pub(all) struct NotificationAction {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NotificationEvent {
+  Shown(id~ : String)
   Clicked(id~ : String)
   Action(id~ : String, action_id~ : String)
   Closed(id~ : String, reason~ : String)
@@ -537,6 +539,7 @@ pub(open) trait EyedropperProvider {
   fn is_supported(Self) -> Bool
   fn pick_color(Self) -> EyedropperResult
   fn cancel(Self) -> Unit
+  fn pick(Self, (EyedropperResult) -> Unit) -> Unit = _
 }
 
 pub(open) trait LauncherDriver {
