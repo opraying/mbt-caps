@@ -31,8 +31,8 @@ pub fn[D : MenuDriver] MenuHost::new(D) -> Self
 pub fn MenuHost::new_dyn(&MenuDriver) -> Self
 pub fn MenuHost::popup_context_menu(Self, String, Double, Double, MenuSpec) -> Result[Unit, String]
 pub fn MenuHost::set_app_menu(Self, MenuSpec) -> Result[Unit, String]
-pub fn MenuHost::set_dock_menu(Self, MenuSpec) -> Result[Unit, String]
-pub fn MenuHost::set_window_menu(Self, String, MenuSpec) -> Result[Unit, String]
+pub fn MenuHost::set_dock_menu(Self, MenuSpec, on_click? : (String) -> Unit) -> Result[Unit, String]
+pub fn MenuHost::set_window_menu(Self, String, MenuSpec, on_click? : (String) -> Unit) -> Result[Unit, String]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MenuItemKind {

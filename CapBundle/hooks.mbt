@@ -359,11 +359,23 @@ pub fn clipboard_rich() -> @caps_clipboard.ClipboardHost {
 }
 
 ///|
+/// `on_click` is given the id of the entry that was chosen.
 pub fn window_menu_set(
   window_id : String,
   menu : @caps_menu.MenuSpec,
+  on_click? : (String) -> Unit,
 ) -> Result[Unit, String] {
-  active_caps.val.menu_host.set_window_menu(window_id, menu)
+  active_caps.val.menu_host.set_window_menu(window_id, menu, on_click?)
+}
+
+///|
+/// The app's own entries in the menu of its Dock icon; an empty menu takes
+/// them away. `on_click` is given the id of the entry that was chosen.
+pub fn dock_menu_set(
+  menu : @caps_menu.MenuSpec,
+  on_click? : (String) -> Unit,
+) -> Result[Unit, String] {
+  active_caps.val.menu_host.set_dock_menu(menu, on_click?)
 }
 
 ///|

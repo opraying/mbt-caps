@@ -351,11 +351,26 @@ pub fn MenuHost::set_app_menu(
 }
 
 ///|
+/// Whoever sets a menu may take its choices; else they wait in
+/// `drain_clicks`.
+fn MenuHost::click_handler(
+  self : MenuHost,
+  on_click : ((String) -> Unit)?,
+) -> (String) -> Unit {
+  match on_click {
+    Some(call) => call
+    None => fn(id) { self.clicks.push(id) }
+  }
+}
+
+///|
+/// The entries above the system's own in the menu of the Dock icon.
 pub fn MenuHost::set_dock_menu(
   self : MenuHost,
   menu : MenuSpec,
+  on_click? : (String) -> Unit,
 ) -> Result[Unit, String] {
-  self.driver.set_dock_menu(menu, fn(id) { self.clicks.push(id) })
+  self.driver.set_dock_menu(menu, self.click_handler(on_click))
 }
 
 ///|
@@ -363,8 +378,9 @@ pub fn MenuHost::set_window_menu(
   self : MenuHost,
   window_id : String,
   menu : MenuSpec,
+  on_click? : (String) -> Unit,
 ) -> Result[Unit, String] {
-  self.driver.set_window_menu(window_id, menu, fn(id) { self.clicks.push(id) })
+  self.driver.set_window_menu(window_id, menu, self.click_handler(on_click))
 }
 
 ///|

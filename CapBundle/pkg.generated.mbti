@@ -105,6 +105,8 @@ pub fn dialog_save_file(@DesktopIo.SaveFileDialogSpec) -> Result[String?, String
 
 pub fn dnd_drain_events() -> Array[@DesktopIo.FileDropEvent]
 
+pub fn dock_menu_set(@Menu.MenuSpec, on_click? : (String) -> Unit) -> Result[Unit, String]
+
 pub fn encode_headers_json(Array[(String, String)]) -> String
 
 pub fn encode_json_string(String) -> String
@@ -175,7 +177,7 @@ pub fn tray_destroy(String) -> Bool
 
 pub fn tray_set_menu(String, Array[@Tray.TrayMenuItem]) -> Result[Unit, String]
 
-pub fn window_menu_set(String, @Menu.MenuSpec) -> Result[Unit, String]
+pub fn window_menu_set(String, @Menu.MenuSpec, on_click? : (String) -> Unit) -> Result[Unit, String]
 
 // Errors
 

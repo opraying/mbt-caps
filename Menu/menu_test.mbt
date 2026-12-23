@@ -20,3 +20,17 @@ test "MenuHost sets app/dock/window/context menus and dispatches clicks" {
   assert_eq(host.drain_clicks(), ["new"])
   assert_eq(host.drain_clicks(), [])
 }
+
+///|
+test "a menu with a taker of its own leaves nothing to drain" {
+  let drv = @menu.MemoryMenuDriver::new()
+  let host = @menu.MenuHost::new(drv)
+  let spec = @menu.MenuSpec::new("dock", [
+    @menu.MenuItemSpec::new("new", "New window"),
+  ])
+  let chosen : Array[String] = []
+  assert_eq(host.set_dock_menu(spec, on_click=id => chosen.push(id)), Ok(()))
+  assert_eq(drv.simulate_click("new"), true)
+  assert_eq(chosen, ["new"])
+  assert_eq(host.drain_clicks(), [])
+}
